@@ -276,7 +276,8 @@ class MarketplaceViewModel(application: Application) : AndroidViewModel(applicat
         val descriptors = (registry.state.value as? PluginRegistryState.Ready)
             ?.plugins
             .orEmpty()
-        return index.plugins.map { plugin ->
+        val indexedIds = index.plugins.mapTo(mutableSetOf()) { it.pluginId }
+        val indexedEntries = index.plugins.map { plugin ->
             val descriptor = descriptors.firstOrNull { it.pluginId == plugin.pluginId }
             if (descriptor?.source == PluginSource.BUILT_IN && !plugin.isApk) {
                 MarketEntry(
@@ -291,6 +292,41 @@ class MarketplaceViewModel(application: Application) : AndroidViewModel(applicat
                 zipEntry(plugin, descriptor)
             }
         }
+        // 离线安装或本地调试的插件不在网络索引中，仍应在市场可见。
+        val localEntries = descriptors
+            .filter { descriptor ->
+                descriptor.pluginId !in indexedIds &&
+                    descriptor.source != PluginSource.BUILT_IN &&
+                    descriptor.manifest != null
+            }
+            .sortedBy { it.pluginId }
+            .map { descriptor -> localEntry(descriptor) }
+        return indexedEntries + localEntries
+    }
+
+    private fun localEntry(descriptor: PluginDescriptor): MarketEntry {
+        val manifest = requireNotNull(descriptor.manifest)
+        return MarketEntry(
+            plugin = IndexedPlugin(
+                pluginId = descriptor.pluginId,
+                name = descriptor.displayName,
+                version = manifest.version,
+                artifactType = if (descriptor.source == PluginSource.EXTERNAL_APK) {
+                    "apk"
+                } else {
+                    "lhplugin"
+                },
+                url = "",
+                sha256 = "",
+                signerSha256 = "",
+                minHostVersion = manifest.minHostVersion,
+                pluginSdkVersion = manifest.pluginSdkVersion,
+                capabilities = manifest.capabilities.map { it.id },
+                repo = "",
+            ),
+            status = MarketStatus.UP_TO_DATE,
+            installedVersion = manifest.version,
+        )
     }
 
     private fun apkEntry(plugin: IndexedPlugin, descriptor: PluginDescriptor?): MarketEntry {

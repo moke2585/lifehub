@@ -40,6 +40,16 @@ class ZipPluginPackageSource(
     override fun trustFor(pluginId: String): PluginPackageTrust =
         PluginPackageTrust.ZIP_SIGNED
 
+    override fun remove(pluginId: String): Boolean {
+        if (!PluginPathRules.isSafeRelativePath(pluginId)) return false
+        return runCatching {
+            val rootDir = root.canonicalFile
+            val pluginDir = File(rootDir, pluginId).canonicalFile
+            if (!pluginDir.path.startsWith(rootDir.path + File.separator)) return false
+            pluginDir.deleteRecursively()
+        }.getOrDefault(false)
+    }
+
     private companion object {
         const val MANIFEST_FILE = "manifest.json"
     }
@@ -60,6 +70,9 @@ class CompositePluginPackageSource(
 
     override fun trustFor(pluginId: String): PluginPackageTrust =
         owner(pluginId)?.trustFor(pluginId) ?: PluginPackageTrust.UNTRUSTED
+
+    override fun remove(pluginId: String): Boolean =
+        owner(pluginId)?.remove(pluginId) ?: false
 
     override fun placeholders(): List<PluginDescriptor> =
         sources.flatMap { it.placeholders() }

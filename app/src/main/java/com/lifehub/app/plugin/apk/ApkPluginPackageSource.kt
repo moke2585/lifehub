@@ -76,6 +76,17 @@ class ApkPluginPackageSource(
         handles = null
     }
 
+    /** 拉起系统卸载界面；APK 插件只能由系统包管理器删除。 */
+    fun requestUninstall(pluginId: String): Boolean {
+        val handle = discover()[pluginId] ?: return false
+        val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:${handle.packageName}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+
     fun installedHandle(pluginId: String): ApkPluginHandle? = discover()[pluginId]
 
     fun dispatchAction(request: PluginActionRequest): PluginActionResult {

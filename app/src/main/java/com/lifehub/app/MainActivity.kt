@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
 import com.lifehub.app.core.AppLog
 import com.lifehub.app.ui.LifeHubApp
 import com.lifehub.app.ui.theme.LifeHubTheme
@@ -24,6 +25,7 @@ import com.lifehub.app.ui.theme.LocalReduceMotion
 import com.lifehub.app.ui.theme.LocalThemePreferenceStore
 import com.lifehub.app.ui.theme.ThemeMode
 import com.lifehub.app.ui.theme.ThemePreferenceStore
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,6 +77,16 @@ class MainActivity : ComponentActivity() {
                     LifeHubApp()
                 }
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 从系统卸载界面返回时，APK 插件可能已被移除，需要重新发现。
+        val app = application as LifeHubApplication
+        lifecycleScope.launch {
+            app.apkPluginSource.refresh()
+            app.pluginRegistry.reload()
         }
     }
 }

@@ -10,6 +10,7 @@ import com.lifehub.pluginapi.PluginActionRequest
 import com.lifehub.pluginapi.PluginActionResult as ActionExecutionResult
 import com.lifehub.pluginapi.PluginDataResult
 import com.lifehub.pluginapi.PluginPageDataRequest
+import com.lifehub.pluginapi.PluginSource
 import com.lifehub.pluginapi.PluginStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -128,9 +129,15 @@ class PluginRegistryViewModel(application: Application) : AndroidViewModel(appli
     }
 
     fun uninstallPlugin(pluginId: String) {
+        val descriptor = registry.plugin(pluginId) ?: return
         grants.revokeAll(pluginId)
         health.clear(pluginId)
-        registry.uninstall(pluginId)
+        if (descriptor.source == PluginSource.EXTERNAL_APK) {
+            // APK 插件由系统包管理器卸载；卸载后市场刷新即可看到未安装。
+            app.apkPluginSource.requestUninstall(pluginId)
+        } else {
+            registry.uninstall(pluginId)
+        }
     }
 
     fun reinstallPlugin(pluginId: String) {

@@ -35,6 +35,11 @@ interface PluginPackageSource {
      * 注册表会把这些条目合并到列表中，显示“未安装”而不是直接消失。
      */
     fun placeholders(): List<PluginDescriptor> = emptyList()
+
+    /**
+     * 删除外部包源中的插件文件。内置插件与 APK 插件由系统管理，返回 false。
+     */
+    fun remove(pluginId: String): Boolean = false
 }
 
 class AssetPluginPackageSource(

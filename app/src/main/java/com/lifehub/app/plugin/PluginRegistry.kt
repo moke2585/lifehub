@@ -120,6 +120,19 @@ class PluginRegistry(
             return PluginActionResult.Failure("插件当前状态不可卸载：${current.status}")
         }
 
+        // .lhplugin 由宿主管理文件，卸载时物理删除，避免市场继续显示已安装。
+        if (current.source == PluginSource.EXTERNAL_ZIP) {
+            if (!packages.remove(pluginId)) {
+                return PluginActionResult.Failure("无法删除插件文件：$pluginId")
+            }
+            stateStore.clear(pluginId)
+            _state.value = ready.copy(
+                plugins = ready.plugins.filterNot { it.pluginId == pluginId },
+            )
+            dispatch(pluginId, PluginLifecycleEvent.UNINSTALL)
+            return PluginActionResult.Success(current.copy(status = PluginStatus.UNINSTALLED))
+        }
+
         stateStore.write(pluginId, PluginStatus.UNINSTALLED)
         val updated = current.copy(status = PluginStatus.UNINSTALLED)
         _state.value = ready.copy(

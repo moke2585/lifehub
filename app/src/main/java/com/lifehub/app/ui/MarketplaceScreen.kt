@@ -455,10 +455,12 @@ private fun MarketplaceDetailScreen(
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            InfoRow(
-                label = stringResource(R.string.market_detail_signer),
-                value = entry.plugin.signerSha256,
-            )
+            if (entry.plugin.signerSha256.isNotBlank()) {
+                InfoRow(
+                    label = stringResource(R.string.market_detail_signer),
+                    value = entry.plugin.signerSha256,
+                )
+            }
             InfoRow(
                 label = stringResource(R.string.market_detail_application_id),
                 value = entry.plugin.applicationId ?: "—",
@@ -469,20 +471,24 @@ private fun MarketplaceDetailScreen(
                     value = formatSize(bytes),
                 )
             }
-            InfoRow(
-                label = stringResource(R.string.market_detail_source),
-                value = entry.plugin.url,
-            )
-            TextButton(
-                onClick = {
-                    runCatching {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(entry.plugin.repo)),
-                        )
-                    }
-                },
-            ) {
-                Text(stringResource(R.string.market_detail_repo) + " · " + entry.plugin.repo)
+            if (entry.plugin.url.isNotBlank()) {
+                InfoRow(
+                    label = stringResource(R.string.market_detail_source),
+                    value = entry.plugin.url,
+                )
+            }
+            if (entry.plugin.repo.isNotBlank()) {
+                TextButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(entry.plugin.repo)),
+                            )
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.market_detail_repo) + " · " + entry.plugin.repo)
+                }
             }
 
             if (entry.canInstall) {

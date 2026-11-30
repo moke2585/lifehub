@@ -43,6 +43,20 @@ class ZipPluginPackageSourceTest {
     }
 
     @Test
+    fun removeDeletesPluginDirectory() {
+        val root = temp.newFolder("plugins")
+        val pluginDir = File(root, PLUGIN_ID).apply { mkdirs() }
+        File(pluginDir, "manifest.json").writeText("{}")
+        val source = ZipPluginPackageSource(root)
+
+        assertTrue(source.remove(PLUGIN_ID))
+
+        assertTrue(!pluginDir.exists())
+        assertTrue(source.pluginIds().isEmpty())
+        assertTrue(!source.remove("../../etc"))
+    }
+
+    @Test
     fun missingRootHasNoPlugins() {
         val source = ZipPluginPackageSource(File(temp.root, "missing"))
 
