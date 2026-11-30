@@ -2604,7 +2604,13 @@ private fun RecordRow(
         enableDismissFromEndToStart = swipeLeft != null,
         backgroundContent = {
             val direction = swipeState.dismissDirection
-            if (direction == SwipeToDismissBoxValue.Settled) {
+            val swipeAction = when (direction) {
+                SwipeToDismissBoxValue.StartToEnd -> swipeRight
+                SwipeToDismissBoxValue.EndToStart -> swipeLeft
+                SwipeToDismissBoxValue.Settled -> null
+            }
+            // 只在该方向确实声明了动作时绘制背景，避免记账等插件右滑时出现「完成」误导。
+            if (swipeAction == null) {
                 Box(Modifier.fillMaxSize())
             } else {
                 val completing = direction == SwipeToDismissBoxValue.StartToEnd
@@ -2641,7 +2647,7 @@ private fun RecordRow(
                     )
                     Spacer(Modifier.width(LifeHubSpacing.xs))
                     Text(
-                        text = if (completing) "完成" else "删除",
+                        text = swipeAction.label,
                         color = contentColor,
                         fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.titleSmall,
