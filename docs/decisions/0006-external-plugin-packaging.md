@@ -76,4 +76,4 @@ ADR-0001 的首版形态是“随 APK 内置的声明式插件包 + 第一方 Ko
 
 ## 变更方式
 
-新增 ADR 替代本记录，并同步更新 `plugin-market-plan.md`、`plugin-development.md`、`backup-format.md` 与发布检查表。
+新增 ADR 替代本记录，并同步更新插件市场文档、`plugin-development.md`、`backup-format.md` 与发布检查表。

@@ -2,7 +2,7 @@
 
 - 版本：v1（2026-11-11）
 - 责任人：项目维护者
-- 依据：`plan.md`、ADR-0001 至 ADR-0005
+- 依据：早期计划（已移除）、ADR-0001 至 ADR-0005
 
 ## 纳入首版
 
@@ -23,7 +23,7 @@
 
 ## 完成判定
 
-在 `lifehub/` 目录执行以下命令全部通过，且满足 `plan.md` 第 4 节 Definition of Done：
+在 `lifehub/` 目录执行以下命令全部通过，且满足早期计划第 4 节 Definition of Done：
 
 ```powershell
 .\gradlew.bat testDebugUnitTest :plugin-api:test lintDebug assembleDebug
@@ -31,7 +31,7 @@
 
 ## 后续版本扩展（不改变首版范围）
 
-- 2026-11-23：批准插件市场与 ZIP/APK 安装形态，详见 [ADR-0006](0006-external-plugin-packaging.md)、[ADR-0007](0007-third-party-distribution.md) 与 [插件市场实施计划](../plugin-market-plan.md)。
+- 2026-11-23：批准插件市场与 ZIP/APK 安装形态，详见 [ADR-0006](0006-external-plugin-packaging.md) 与 [ADR-0007](0007-third-party-distribution.md)。
 - 首版仍不包含插件市场、远程插件、第三方代码分发；上述能力只在后续版本按新 ADR 执行。
 - 后续版本必须保持插件 ID、集合名与备份 v1 兼容约束。
 

@@ -1,7 +1,7 @@
-# APK 插件契约 v1（PoC）
+# APK 插件契约（v2）
 
-- 状态：v1 已实现（任务清单 PoC，2026-11-23 真机验证）
-- 关联：[ADR-0006](decisions/0006-external-plugin-packaging.md)、[ADR-0007](decisions/0007-third-party-distribution.md)、[实施计划](plugin-market-plan.md)
+- 状态：v2 已实现（协议分片，2026-11-30 真机验证）
+- 关联：[ADR-0006](decisions/0006-external-plugin-packaging.md)、[ADR-0007](decisions/0007-third-party-distribution.md)
 
 APK 插件是独立安装的 headless App，通过 `ContentProvider` 向宿主提供 manifest、页面 JSON、action、动态数据与备份。页面仍由宿主渲染，插件不依赖 Compose。
 
@@ -10,10 +10,11 @@ APK 插件是独立安装的 headless App，通过 `ContentProvider` 向宿主�
 ```text
 LifeHub 宿主进程                    插件 APK 进程
 ─────────────────                  ─────────────────
-PluginRegistry                      MemoApkProvider
+PluginRegistry                      TravelApkProvider
   └─ ApkPluginPackageSource  ──Binder──> provider.call(...)
        manifest / page                    ├─ manifest.json（assets）
        action / data                      ├─ pages/*.json（assets）
+       chunk / chunkDone                  ├─ data/*.json（assets）
        export / import backup             └─ SQLite（插件私有）
 ```
 
@@ -24,96 +25,116 @@ PluginRegistry                      MemoApkProvider
 - 宿主在 `<queries>` 中声明同一 action，Android 11+ 才可见。
 - 宿主用 `PackageManager.queryIntentContentProviders` 发现 provider，再调用 `version`、`manifest` 完成注册。
 - provider 的 authority 不写死；宿主使用 `ProviderInfo.authority`。
+- 宿主只接受 `exported=true` 且声明发现 action 的 provider。
 
 ## 2. Provider 方法
 
 | 方法 | `arg` | 返回 Bundle | 说明 |
 |---|---|---|---|
-| `version` | `null` | `version: Int` | 协议版本，必须为 1 |
+| `version` | `null` | `version: Int` | 协议版本；v1 或 v2 |
 | `manifest` | `null` | `json: String` | `manifest.json` 原文 |
 | `page` | 页面相对路径 | `json: String` | 页面 JSON 原文 |
 | `action` | `PluginActionRequest` JSON | `json: PluginActionResult` | 执行 action |
 | `data` | `PluginPageDataRequest` JSON | `json: PluginDataResult` | 动态数据源 |
 | `exportBackup` | `null` | `json: PluginDataSnapshot` | 导出全部数据 |
 | `importBackup` | `PluginDataSnapshot` JSON | `ok: Boolean` | 覆盖导入数据 |
+| `chunk` | `"<transferId>:<index>"` | `ok: Boolean`、`data: Base64` | 拉取大响应分片 |
+| `chunkDone` | `transferId` | `ok: Boolean` | 释放分片缓存 |
 
 错误响应：`ok=false`、`error=<消息>`。宿主的 `ContentResolver.call` 超时、进程崩溃或返回非法 JSON 时，按 `PluginActionResult.Failure` / `PluginDataResult(isError=true)` 处理，不阻断宿主。
 
-JSON 序列化使用 `plugin-api` 中的 `PluginActionRequest`、`PluginActionResult`、`PluginPageDataRequest`、`PluginDataResult` 与 `PluginDataSnapshot`；`PluginApkProtocol` 定义方法名、Bundle key、版本与 512 KiB 负载上限。
+JSON 序列化使用 `plugin-api` 中的 `PluginActionRequest`、`PluginActionResult`、`PluginPageDataRequest`、`PluginDataResult` 与 `PluginDataSnapshot`；`PluginApkProtocol` 定义方法名、Bundle key、版本、分片大小与上限。
 
-## 3. 信任与安全
+## 3. 协议版本与兼容
+
+| 版本 | 能力 | 宿主兼容 |
+|---|---|---|
+| v1 | 内联 JSON，单次 ≤512 KiB | 是 |
+| v2 | 大响应分片，单次 ≤512 KiB，单传输 ≤32 MiB | 是 |
+
+- 宿主 `PluginApkProtocol.isCompatible(version)` 接受 `1..2`。
+- 任务清单与记账 provider 显式返回 `1`，不使用分片，保持与旧宿主兼容。
+- 旅迹 provider 返回 `2`，使用分片。
+- 旧宿主只接受 `version == 1`，因此不会发现 v2 插件；这避免旧宿主收到无法解析的分片响应。
+
+## 4. 分片传输
+
+当 provider 的 JSON 响应超过 `MAX_PAYLOAD_BYTES`（512 KiB）时：
+
+1. provider 把完整 UTF-8 JSON 写入插件 `cacheDir/apk_transfers/<uuid>.json`。
+2. 返回 Bundle：
+   - `ok=true`
+   - `transfer=<uuid>`
+   - `chunks=<分片数>`
+   - `totalBytes=<总字节数>`
+   - `sha256=<完整 JSON 的 SHA-256>`
+3. 宿主按 `chunk` 方法逐片拉取，每片最多 `CHUNK_BYTES`（256 KiB），provider 返回 Base64 字符串。
+4. 宿主拼接后校验分片数量、每片长度、总长度与 SHA-256，失败即丢弃。
+5. 宿主调用 `chunkDone` 释放文件；provider 也会在新传输时清理超过 1 小时的旧文件。
+
+约束：
+
+- 单个传输上限 `MAX_TRANSFER_BYTES` = 32 MiB，超过则返回错误。
+- `chunk` 的 `transferId` 必须是 UUID；provider 拒绝路径穿越。
+- 分片只用于**响应**方向；`importBackup` 等请求仍受 512 KiB 限制。
+- 宿主合并后生成普通 `json` Bundle，上层 action/data 分发不需要感知分片。
+
+## 5. 信任与安全
 
 - APK 由 Android 包管理器验证签名；升级必须使用同一签名，降级由系统拒绝。
 - 宿主只接受 `exported=true` 且声明发现 action 的 provider。
-- provider 应校验 `callingPackage`：任务清单 PoC 只允许 `com.lifehub.app` 与 `com.lifehub.app.debug`。
+- provider 应校验 `callingPackage`：当前实现只允许 `com.lifehub.app` 与 `com.lifehub.app.debug`。
 - 宿主信任等级为 `APK_PLUGIN_SIGNED`，来源显示“外部安装 · 代码插件”。
-- 未安装时宿主显示“未安装”占位（`PluginStatus.NOT_INSTALLED`），不影响其他插件与宿主启动。
-- 生产版仍需要：签名证书固定、可选签名级权限、安装来源提示与恶意 provider 限流。
+- APK 卸载后宿主不保留入口或占位；重新安装后重新发现。
+- 生产版仍需：签名证书固定、可选签名级权限、安装来源提示与恶意 provider 限流。
 
-## 4. 数据与存储
+## 6. 数据与存储
 
 - 插件拥有独立 SQLite 数据库，宿主不能直接读写。
-- PoC 表结构：`records(collection, id, payload, created_at, updated_at)`。
+- 表结构：`records(collection, id, payload, created_at, updated_at)`。
 - 集合名、记录 ID、payload 大小与每集合记录数沿用宿主 `PluginStorageLimits`。
 - 宿主通过 provider 的 `data` / `action` 访问数据，不注入宿主 `PluginStorage`。
-- `dataSchemaVersion` 变更由插件自己负责；v1 不提供跨进程迁移表。
+- `dataSchemaVersion` 变更由插件自己负责；升级时在 `onUpgrade` 或 `importBackup` 中迁移。
 
-## 5. 备份
+## 7. 备份
 
 - 插件导出 `PluginDataSnapshot(pluginId, dataSchemaVersion, collections)`。
 - 宿主备份 v1 的 `BackupPluginData` 新增可选 `externalPayload`，保存该快照；`collections` 为空。
 - 导入时宿主直接调用 provider 的 `importBackup`，不经过宿主数据库。
 - 旧备份（`collections` 非空、无 `externalPayload`）在导入到 APK 插件时，由宿主转换为快照 JSON 后交给 provider，实现旧数据迁移。
 - 备份记录数预览使用快照中的记录总数；插件 APK 未安装时导入该插件会失败并提示，不影响其他插件。
+- 导出快照支持分片；导入快照仍受 512 KiB 限制。
 
-## 6. Binder 限制与实测
-
-- 单次请求/响应上限按 512 KiB 保护；超过时 provider 返回明确错误。
-- 任务清单实测（Samsung SM-X610 / Android 16，Debug）：
-  | 调用 | 负载 | 耗时 |
-  |---|---|---|
-  | version（冷启动） | 0 | 238 ms |
-  | manifest | 0.4 KiB | 13 ms |
-  | page | 0.4 KiB | 2 ms |
-  | data | 0.1 KiB → 1.9–5.1 KiB | 1–62 ms |
-  | action | ~0.2 KiB | 2–11 ms |
-  | exportBackup | 2.5 KiB | 7–25 ms |
-  | importBackup | 2.5 KiB | 15 ms |
-- 冷启动主要耗时在拉起插件进程；后续调用在同一进程内通常为个位数毫秒。
-- 大批量数据（数千条记录）或大于 512 KiB 的响应需要文件/管道通道，当前 PoC 不支持。
-
-## 7. 任务清单 PoC 结论
-
-- 页面、action、data、启用/停用、备份与回收站均通过 provider 工作。
-- 旧宿主内备份的 1 条进行中任务 + 6 条回收站任务成功迁移到 APK SQLite。
-- 卸载 APK 后宿主正常启动并显示“任务清单 · 未安装”；重装后重新发现。
-- 卸载会由 Android 删除插件数据库，数据需通过备份恢复。
-
-## 8. 应用内安装与索引（1.1.0）
+## 8. 应用内安装与索引
 
 插件市场从签名索引读取 APK 条目，安装流程：
 
 1. 索引条目包含 `applicationId`、`versionCode`、`sha256`、`signerSha256` 与下载地址；索引本身由 `registry.sig` 签名。
 2. 宿主通过 HTTPS 下载 APK，边写边计算 SHA-256；不匹配立即删除。
 3. `PackageManager.getPackageArchiveInfo` 校验包名、`versionName`、`versionCode` 与证书 SHA-256；与已安装版本签名者不一致或 `versionCode` 降级时拒绝。
-4. 使用 `PackageInstaller` 创建会话并交给系统确认界面；需要 `REQUEST_INSTALL_PACKAGES`，用户未授权“安装未知应用”时引导到系统设置。状态接收器的 `PendingIntent` 必须是 mutable（系统会写入 `EXTRA_STATUS`），目标 receiver 保持显式且 `exported=false`。
+4. 使用 `PackageInstaller` 创建会话并交给系统确认界面；需要 `REQUEST_INSTALL_PACKAGES`，用户未授权时引导到系统设置。状态接收器的 `PendingIntent` 必须是 mutable（系统会写入 `EXTRA_STATUS`），目标 receiver 保持显式且 `exported=false`。
 5. 安装成功后刷新 APK 发现与插件注册表；失败状态通过广播回传市场界面。
 
 索引只用于发现，不作为信任根；包内签名、SHA-256、签名者连续性与版本策略仍由宿主校验。索引格式见 [插件索引 v1](plugin-index-v1.md)。
 
-## 9. 旅迹是否适合 APK
+## 9. 实测数据
 
-暂不迁移。旅迹页面包含全国/省/市/区县地图与高分辨率 PNG 导出：
+Samsung SM-X610 / Android 16，Debug 构建：
 
-- 地图边界 JSON 与图片资产体积大，打包进 APK 会显著增加插件体积。
-- `geoMap` 页面数据与高清导出 PNG 可能超过 512 KiB Binder 上限。
-- 当前宿主渲染依赖 `assetReader` 读取内置地图；APK 化需要 provider 分块传输或文件通道。
+| 插件 | 调用 | 负载 | 分片 |
+|---|---|---|---|
+| 任务清单 | version 冷启动 | 0 | 1 |
+| 任务清单 | data | 0.1–5.1 KiB | 1 |
+| 记账 | data | 0.9 KiB | 1 |
+| 记账 | 迁移导入 | 3,076 B | 1 |
+| 旅迹 | 全国地图 data | 915,624 B | 4 |
+| 旅迹 | 导出 PNG action | 4,392,550 B | 17 |
 
-结论：旅迹继续内置；APK 插件优先承载数据型、小页面插件。
+冷启动主要耗时在拉起插件进程；分片本身在本地进程间通常为 100ms 量级。
 
 ## 10. 后续
 
-- provider 契约版本协商与能力声明。
+- provider 请求方向分片，支持大于 512 KiB 的备份导入。
 - 签名证书固定、调用方白名单与安装来源提示。
-- 文件/管道通道，支持大页面与大备份。
-- 统一的插件 APK 构建、签名与 Release 流程（阶段 E）。
+- 更细的协议版本协商与能力声明。
+- 统一的插件 APK 构建、签名与 Release 模板。
