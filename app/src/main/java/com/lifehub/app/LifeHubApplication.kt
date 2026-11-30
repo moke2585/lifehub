@@ -66,11 +66,6 @@ class LifeHubApplication : Application() {
     val apkPluginSource: ApkPluginPackageSource by lazy {
         ApkPluginPackageSource(
             context = this,
-            // 记账与旅迹已不再内置：未安装 APK 时也保留入口，引导用户去插件市场。
-            knownPlugins = mapOf(
-                LedgerApkMigration.PLUGIN_ID to "记账",
-                TravelApkMigration.PLUGIN_ID to "旅迹",
-            ),
             log = { message -> AppLog.event(AppLog.Category.PLUGIN, message) },
         )
     }

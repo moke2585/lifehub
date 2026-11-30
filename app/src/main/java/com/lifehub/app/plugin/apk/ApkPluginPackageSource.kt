@@ -12,13 +12,9 @@ import com.lifehub.pluginapi.PluginApkTransfer
 import com.lifehub.pluginapi.PluginDataResult
 import com.lifehub.pluginapi.PluginDataSnapshot
 import com.lifehub.pluginapi.PluginDescriptor
-import com.lifehub.pluginapi.PluginIssue
-import com.lifehub.pluginapi.PluginIssueCode
 import com.lifehub.pluginapi.PluginManifestParser
 import com.lifehub.pluginapi.PluginPageDataRequest
 import com.lifehub.pluginapi.PluginPathRules
-import com.lifehub.pluginapi.PluginSource
-import com.lifehub.pluginapi.PluginStatus
 import com.lifehub.app.plugin.PluginPackageSource
 import com.lifehub.app.plugin.PluginPackageTrust
 import java.io.InputStream
@@ -43,17 +39,11 @@ data class ApkPluginHandle(
  */
 class ApkPluginPackageSource(
     private val context: Context,
-    /** 宿主已知但未内置的 APK 插件；未安装时也显示入口，引导去市场。 */
-    private val knownPlugins: Map<String, String> = emptyMap(),
     private val log: (String) -> Unit = {},
 ) : PluginPackageSource {
 
     private val resolver = context.contentResolver
     private val packageManager = context.packageManager
-    private val seenPreferences = context.getSharedPreferences(
-        SEEN_PREFERENCES,
-        Context.MODE_PRIVATE,
-    )
 
     @Volatile
     private var handles: Map<String, ApkPluginHandle>? = null
@@ -67,36 +57,7 @@ class ApkPluginPackageSource(
             PluginPackageTrust.UNTRUSTED
         }
 
-    override fun placeholders(): List<PluginDescriptor> {
-        val installed = discover().keys
-        val placeholders = seenPreferences.all.mapNotNull { (key, value) ->
-            if (!key.startsWith(SEEN_NAME_PREFIX)) return@mapNotNull null
-            val pluginId = key.removePrefix(SEEN_NAME_PREFIX)
-            if (pluginId in installed) return@mapNotNull null
-            placeholder(pluginId, value as? String ?: pluginId)
-        }.toMutableList()
-        val knownIds = placeholders.mapTo(mutableSetOf()) { it.pluginId }
-        knownPlugins.forEach { (pluginId, displayName) ->
-            if (pluginId in installed || pluginId in knownIds) return@forEach
-            placeholders += placeholder(pluginId, displayName)
-        }
-        return placeholders
-    }
-
-    private fun placeholder(pluginId: String, displayName: String): PluginDescriptor =
-        PluginDescriptor(
-            pluginId = pluginId,
-            displayName = displayName,
-            manifest = null,
-            status = PluginStatus.NOT_INSTALLED,
-            source = PluginSource.EXTERNAL_APK,
-            issues = listOf(
-                PluginIssue(
-                    code = PluginIssueCode.MANIFEST_UNREADABLE,
-                    message = "插件 APK 未安装，请前往插件市场安装：$displayName",
-                ),
-            ),
-        )
+    override fun placeholders(): List<PluginDescriptor> = emptyList()
 
     override fun open(pluginId: String, relativePath: String): InputStream? {
         if (!PluginPathRules.isSafeRelativePath(relativePath)) return null
@@ -242,9 +203,6 @@ class ApkPluginPackageSource(
                     signerFingerprint = signer,
                     firstInstallTime = packageFirstInstallTime(providerInfo.packageName),
                 )
-                seenPreferences.edit()
-                    .putString("$SEEN_NAME_PREFIX${manifest.pluginId}", manifest.name)
-                    .apply()
             }
             // 空的发现结果不缓存：插件进程可能刚被系统冻结，下一次调用重试。
             handles = discovered.takeIf { it.isNotEmpty() }
@@ -374,7 +332,5 @@ class ApkPluginPackageSource(
     private companion object {
         const val MANIFEST_FILE = "manifest.json"
         const val SIGNATURE_FILE = "manifest.sig"
-        const val SEEN_PREFERENCES = "apk_plugin_seen"
-        const val SEEN_NAME_PREFIX = "name_"
     }
 }
