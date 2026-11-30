@@ -4,9 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.util.Base64
 import com.lifehub.pluginapi.PluginActionRequest
 import com.lifehub.pluginapi.PluginActionResult
 import com.lifehub.pluginapi.PluginApkProtocol
+import com.lifehub.pluginapi.PluginApkTransfer
 import com.lifehub.pluginapi.PluginDataResult
 import com.lifehub.pluginapi.PluginDataSnapshot
 import com.lifehub.pluginapi.PluginDescriptor
@@ -254,7 +256,81 @@ class ApkPluginPackageSource(
         handle: ApkPluginHandle,
         method: String,
         argument: String?,
-    ): Bundle? = callRaw(handle.authority, method, argument)
+    ): Bundle? {
+        val bundle = callRaw(handle.authority, method, argument) ?: return null
+        val transferId = bundle.getString(PluginApkProtocol.KEY_TRANSFER) ?: return bundle
+        return receiveTransfer(handle, transferId, bundle)
+    }
+
+    /** 插件返回大响应时按块拉取并校验，最终还原为普通 `json` Bundle。 */
+    private fun receiveTransfer(
+        handle: ApkPluginHandle,
+        transferId: String,
+        meta: Bundle,
+    ): Bundle {
+        fun discard() {
+            callRaw(handle.authority, PluginApkProtocol.METHOD_CHUNK_DONE, transferId)
+        }
+
+        val chunks = meta.getInt(PluginApkProtocol.KEY_CHUNKS, 0)
+        val totalBytes = meta.getInt(PluginApkProtocol.KEY_TOTAL_BYTES, 0)
+        val sha256 = meta.getString(PluginApkProtocol.KEY_SHA256).orEmpty()
+        val maxChunks = PluginApkProtocol.MAX_TRANSFER_BYTES / PluginApkProtocol.CHUNK_BYTES
+        if (chunks <= 0 || chunks > maxChunks || totalBytes <= 0 ||
+            totalBytes > PluginApkProtocol.MAX_TRANSFER_BYTES || sha256.isBlank()
+        ) {
+            discard()
+            return errorBundle("插件分片响应元数据不合法")
+        }
+
+        val started = System.nanoTime()
+        val parts = ArrayList<ByteArray>(chunks)
+        for (index in 0 until chunks) {
+            val chunk = callRaw(
+                handle.authority,
+                PluginApkProtocol.METHOD_CHUNK,
+                "$transferId:$index",
+            )
+            if (chunk == null || !chunk.getBoolean(PluginApkProtocol.KEY_OK, false)) {
+                discard()
+                return errorBundle(
+                    chunk?.getString(PluginApkProtocol.KEY_ERROR) ?: "插件分片读取失败：$index",
+                )
+            }
+            val data = chunk.getString(PluginApkProtocol.KEY_CHUNK_DATA)
+            if (data.isNullOrEmpty()) {
+                discard()
+                return errorBundle("插件分片为空：$index")
+            }
+            val bytes = runCatching { Base64.decode(data, Base64.NO_WRAP) }.getOrNull()
+            if (bytes == null) {
+                discard()
+                return errorBundle("插件分片解码失败：$index")
+            }
+            parts += bytes
+        }
+        discard()
+
+        return runCatching {
+            val bytes = PluginApkTransfer.assemble(totalBytes, sha256, parts)
+            val durationMs = (System.nanoTime() - started) / 1_000_000
+            log(
+                "apk_plugin_transfer authority=${handle.authority} chunks=$chunks " +
+                    "bytes=$totalBytes durationMs=$durationMs",
+            )
+            Bundle().apply {
+                putBoolean(PluginApkProtocol.KEY_OK, true)
+                putString(PluginApkProtocol.KEY_JSON, String(bytes, Charsets.UTF_8))
+            }
+        }.getOrElse { error ->
+            errorBundle("插件分片校验失败：${error.message ?: "未知错误"}")
+        }
+    }
+
+    private fun errorBundle(message: String): Bundle = Bundle().apply {
+        putBoolean(PluginApkProtocol.KEY_OK, false)
+        putString(PluginApkProtocol.KEY_ERROR, message)
+    }
 
     private fun callRaw(authority: String, method: String, argument: String?): Bundle? {
         val started = System.nanoTime()
@@ -264,12 +340,14 @@ class ApkPluginPackageSource(
             log("apk_plugin_call_failed authority=$authority method=$method error=${error.message}")
         }.getOrNull()
         val durationMs = (System.nanoTime() - started) / 1_000_000
-        log(
-            "apk_plugin_call authority=$authority method=$method " +
-                "requestChars=${argument?.length ?: 0} " +
-                "responseChars=${result?.getString(PluginApkProtocol.KEY_JSON)?.length ?: 0} " +
-                "durationMs=$durationMs",
-        )
+        if (method != PluginApkProtocol.METHOD_CHUNK) {
+            log(
+                "apk_plugin_call authority=$authority method=$method " +
+                    "requestChars=${argument?.length ?: 0} " +
+                    "responseChars=${result?.getString(PluginApkProtocol.KEY_JSON)?.length ?: 0} " +
+                    "durationMs=$durationMs",
+            )
+        }
         return result
     }
 

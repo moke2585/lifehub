@@ -58,6 +58,7 @@ class MarketplaceViewModel(application: Application) : AndroidViewModel(applicat
                             withContext(Dispatchers.IO) {
                                 app.apkPluginSource.refresh()
                                 app.ledgerApkMigration.migrateIfNeeded()
+                                app.travelApkMigration.migrateIfNeeded()
                             }
                             registry.reload()
                             rebuildEntries()
@@ -102,6 +103,7 @@ class MarketplaceViewModel(application: Application) : AndroidViewModel(applicat
             withContext(Dispatchers.IO) {
                 app.apkPluginSource.refresh()
                 app.ledgerApkMigration.migrateIfNeeded()
+                app.travelApkMigration.migrateIfNeeded()
             }
             registry.reload()
             rebuildEntries()

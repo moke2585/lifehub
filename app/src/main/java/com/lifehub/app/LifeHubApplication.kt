@@ -31,10 +31,11 @@ import com.lifehub.app.plugin.ZipPluginPackageSource
 import com.lifehub.app.plugin.apk.ApkPluginPackageSource
 import com.lifehub.app.plugin.apk.LedgerApkMigration
 import com.lifehub.app.plugin.apk.SharedPreferencesMigrationStateStore
+import com.lifehub.app.plugin.apk.TravelApkMigration
+import com.lifehub.app.plugin.apk.TravelLegacyMigration
 import com.lifehub.app.plugin.zip.PluginZipImporter
 import com.lifehub.app.plugin.zip.SharedPreferencesPluginSignerStore
 import com.lifehub.app.plugins.FirstPartyPluginHandlers
-import com.lifehub.app.plugins.TravelPlugin
 import com.lifehub.pluginapi.HostInfo
 import com.lifehub.pluginapi.PluginApiVersion
 import com.lifehub.pluginapi.PluginLifecycleHandler
@@ -65,17 +66,24 @@ class LifeHubApplication : Application() {
     val apkPluginSource: ApkPluginPackageSource by lazy {
         ApkPluginPackageSource(
             context = this,
-            // 记账已不再内置：未安装 APK 时也保留入口，引导用户去插件市场。
-            knownPlugins = mapOf(LedgerApkMigration.PLUGIN_ID to "记账"),
+            // 记账与旅迹已不再内置：未安装 APK 时也保留入口，引导用户去插件市场。
+            knownPlugins = mapOf(
+                LedgerApkMigration.PLUGIN_ID to "记账",
+                TravelApkMigration.PLUGIN_ID to "旅迹",
+            ),
             log = { message -> AppLog.event(AppLog.Category.PLUGIN, message) },
+        )
+    }
+
+    private val migrationStateStore: SharedPreferencesMigrationStateStore by lazy {
+        SharedPreferencesMigrationStateStore(
+            getSharedPreferences(MIGRATION_PREFERENCES, MODE_PRIVATE),
         )
     }
 
     val ledgerApkMigration: LedgerApkMigration by lazy {
         LedgerApkMigration(
-            state = SharedPreferencesMigrationStateStore(
-                getSharedPreferences(MIGRATION_PREFERENCES, MODE_PRIVATE),
-            ),
+            state = migrationStateStore,
             storageFactory = pluginStorageFactory,
             installedFirstInstallTime = {
                 apkPluginSource.installedHandle(LedgerApkMigration.PLUGIN_ID)?.firstInstallTime
@@ -83,6 +91,21 @@ class LifeHubApplication : Application() {
             exportPayload = { apkPluginSource.exportBackup(LedgerApkMigration.PLUGIN_ID) },
             importPayload = { payload ->
                 apkPluginSource.importBackup(LedgerApkMigration.PLUGIN_ID, payload)
+            },
+            log = { message -> AppLog.event(AppLog.Category.PLUGIN, message) },
+        )
+    }
+
+    val travelApkMigration: TravelApkMigration by lazy {
+        TravelApkMigration(
+            state = migrationStateStore,
+            storageFactory = pluginStorageFactory,
+            installedFirstInstallTime = {
+                apkPluginSource.installedHandle(TravelApkMigration.PLUGIN_ID)?.firstInstallTime
+            },
+            exportPayload = { apkPluginSource.exportBackup(TravelApkMigration.PLUGIN_ID) },
+            importPayload = { payload ->
+                apkPluginSource.importBackup(TravelApkMigration.PLUGIN_ID, payload)
             },
             log = { message -> AppLog.event(AppLog.Category.PLUGIN, message) },
         )
@@ -190,7 +213,7 @@ class LifeHubApplication : Application() {
     val pluginStorageFactory: PluginStorageFactory by lazy {
         SqlitePluginStorageFactory(
             context = this,
-            migrations = mapOf(TravelPlugin.PLUGIN_ID to TravelPlugin.migration),
+            migrations = mapOf(TravelApkMigration.PLUGIN_ID to TravelLegacyMigration),
             onMigrationFailure = { pluginId, error ->
                 AppLog.error(
                     category = AppLog.Category.DATA,
@@ -278,10 +301,11 @@ class LifeHubApplication : Application() {
         super.onCreate()
         AppLog.event(AppLog.Category.STARTUP, "application_created")
         migrationScope.launch {
-            ledgerApkMigration.migrateIfNeeded()
-                .onSuccess { outcome ->
-                    if (outcome.changed) pluginRegistry.reload()
-                }
+            val changed = listOf(
+                ledgerApkMigration.migrateIfNeeded().getOrNull()?.changed == true,
+                travelApkMigration.migrateIfNeeded().getOrNull()?.changed == true,
+            ).any { it }
+            if (changed) pluginRegistry.reload()
         }
     }
 

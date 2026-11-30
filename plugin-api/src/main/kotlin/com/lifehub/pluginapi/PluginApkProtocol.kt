@@ -11,7 +11,11 @@ import kotlinx.serialization.json.Json
  * `ContentResolver.call` 调用下列方法。所有请求/响应都是 JSON 字符串。
  */
 object PluginApkProtocol {
-    const val VERSION: Int = 1
+    /** 当前协议版本。v2 增加大响应分片传输，宿主向后兼容 v1 插件。 */
+    const val VERSION: Int = 2
+
+    /** 宿主可接受的最低插件协议版本。 */
+    const val MIN_COMPATIBLE_VERSION: Int = 1
 
     /** 插件 provider 用于被宿主发现的 intent action。 */
     const val ACTION_DISCOVER: String = "com.lifehub.plugin.apk.PROVIDER"
@@ -24,11 +28,22 @@ object PluginApkProtocol {
     const val METHOD_EXPORT_BACKUP: String = "exportBackup"
     const val METHOD_IMPORT_BACKUP: String = "importBackup"
 
+    /** 大响应分片：先返回传输 ID，宿主再按块拉取。 */
+    const val METHOD_CHUNK: String = "chunk"
+    const val METHOD_CHUNK_DONE: String = "chunkDone"
+
     /** Bundle 中的 JSON 字段名。 */
     const val KEY_JSON: String = "json"
     const val KEY_OK: String = "ok"
     const val KEY_ERROR: String = "error"
     const val KEY_VERSION: String = "version"
+
+    /** 分片传输的 Bundle 字段。 */
+    const val KEY_TRANSFER: String = "transfer"
+    const val KEY_CHUNKS: String = "chunks"
+    const val KEY_TOTAL_BYTES: String = "totalBytes"
+    const val KEY_SHA256: String = "sha256"
+    const val KEY_CHUNK_DATA: String = "data"
 
     /**
      * 单次 Binder 调用的 payload 建议上限。Binder 事务通常约 1 MB，
@@ -36,10 +51,16 @@ object PluginApkProtocol {
      */
     const val MAX_PAYLOAD_BYTES: Int = 512 * 1024
 
+    /** 每个分片解码前的原始字节数；Base64 后约 341 KiB，仍在单次 Binder 预算内。 */
+    const val CHUNK_BYTES: Int = 256 * 1024
+
+    /** 单个传输的最大字节数，防止恶意或失控插件耗尽宿主内存。 */
+    const val MAX_TRANSFER_BYTES: Int = 32 * 1024 * 1024
+
     val json: Json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
 
-    fun isCompatible(version: Int): Boolean = version == VERSION
+    fun isCompatible(version: Int): Boolean = version in MIN_COMPATIBLE_VERSION..VERSION
 }

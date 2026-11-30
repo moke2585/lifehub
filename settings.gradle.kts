@@ -25,6 +25,7 @@ include(":plugins:ledger-apk")
 include(":plugins:memo")
 include(":plugins:memo-apk")
 include(":plugins:travel")
+include(":plugins:travel-apk")
 include(":dev-harness")
 
 // 插件仓库与宿主仓库同级，各自独立；这里只把它们的源码目录纳入本次构建。
@@ -33,3 +34,4 @@ project(":plugins:ledger-apk").projectDir = file("../lifehub-plugin-ledger/apk")
 project(":plugins:memo").projectDir = file("../lifehub-plugin-memo")
 project(":plugins:memo-apk").projectDir = file("../lifehub-plugin-memo/apk")
 project(":plugins:travel").projectDir = file("../lifehub-plugin-travel")
+project(":plugins:travel-apk").projectDir = file("../lifehub-plugin-travel/apk")
