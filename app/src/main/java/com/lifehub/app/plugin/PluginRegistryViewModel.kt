@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lifehub.app.LifeHubApplication
+import com.lifehub.app.plugin.apk.ApkLaunchBlock
 import com.lifehub.app.plugin.zip.PluginImportResult
 import com.lifehub.pluginapi.PluginActionRequest
 import com.lifehub.pluginapi.PluginActionResult as ActionExecutionResult
@@ -31,6 +32,9 @@ class PluginRegistryViewModel(application: Application) : AndroidViewModel(appli
     val state: StateFlow<PluginRegistryState> = registry.state
     val quarantinedIds: StateFlow<Set<String>> = health.quarantinedIds
 
+    /** 已安装但被系统限制启动的 APK 插件。 */
+    val apkLaunchBlocks: StateFlow<List<ApkLaunchBlock>> = app.apkPluginSource.launchBlocks
+
     private val _standaloneIds = MutableStateFlow(tabPreferences.standalonePluginIds())
     val standaloneIds: StateFlow<Set<String>> = _standaloneIds.asStateFlow()
 
@@ -39,6 +43,14 @@ class PluginRegistryViewModel(application: Application) : AndroidViewModel(appli
 
     init {
         viewModelScope.launch { registry.load() }
+    }
+
+    /** 用户从系统权限页返回后，重新发现插件并刷新注册表。 */
+    fun retryApkDiscovery() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { app.apkPluginSource.refresh() }
+            registry.reload()
+        }
     }
 
     fun inspectPluginZip(uri: Uri) {

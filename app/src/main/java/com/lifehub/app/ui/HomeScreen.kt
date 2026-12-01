@@ -2,6 +2,7 @@ package com.lifehub.app.ui
 
 import android.content.Context
 import android.os.Build
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -82,6 +83,8 @@ import androidx.compose.ui.layout.ContentScale
 import com.lifehub.app.BuildConfig
 import com.lifehub.app.R
 import com.lifehub.app.plugin.PluginRegistryState
+import com.lifehub.app.plugin.apk.ApkLaunchBlock
+import com.lifehub.app.plugin.apk.PluginLaunchSettings
 import com.lifehub.app.ui.theme.LifeHubContentWidth
 import com.lifehub.app.ui.theme.LifeHubElevation
 import com.lifehub.app.ui.theme.LifeHubSizes
@@ -121,6 +124,8 @@ fun HomeScreen(
     onOpenMarket: () -> Unit,
     modifier: Modifier = Modifier,
     recentPluginIds: List<String> = emptyList(),
+    apkLaunchBlocks: List<ApkLaunchBlock> = emptyList(),
+    onRetryApkDiscovery: () -> Unit = {},
 ) {
     val themeStore = LocalThemePreferenceStore.current
     var showAppearance by remember { mutableStateOf(false) }
@@ -190,6 +195,8 @@ fun HomeScreen(
                 onPluginToggle = onPluginToggle,
                 onPluginReinstall = onPluginReinstall,
                 recentPluginIds = recentPluginIds,
+                apkLaunchBlocks = apkLaunchBlocks,
+                onRetryApkDiscovery = onRetryApkDiscovery,
                 modifier = contentModifier,
             )
         }
@@ -327,6 +334,8 @@ private fun PluginHomeContent(
     onPluginReinstall: (String) -> Unit,
     modifier: Modifier = Modifier,
     recentPluginIds: List<String> = emptyList(),
+    apkLaunchBlocks: List<ApkLaunchBlock> = emptyList(),
+    onRetryApkDiscovery: () -> Unit = {},
 ) {
     val groups = remember(plugins) { groupPluginsForHome(plugins) }
     val context = LocalContext.current
@@ -342,6 +351,12 @@ private fun PluginHomeContent(
         )
     }
     var editingWidgets by remember { mutableStateOf(false) }
+    var showLaunchGuide by remember { mutableStateOf(false) }
+
+    LaunchedEffect(apkLaunchBlocks.isEmpty()) {
+        // 插件恢复后自动收起引导弹窗。
+        if (apkLaunchBlocks.isEmpty()) showLaunchGuide = false
+    }
     val availableWidgets = remember(plugins) { availableHomeWidgets(plugins) }
     val orderedWidgets = remember(availableWidgets, widgetConfig) {
         orderHomeWidgets(availableWidgets, widgetConfig)
@@ -413,6 +428,15 @@ private fun PluginHomeContent(
                     enabledCount = enabledCount,
                     otherCount = otherCount,
                 )
+            }
+
+            if (apkLaunchBlocks.isNotEmpty()) {
+                item {
+                    ApkLaunchBlockedCard(
+                        count = apkLaunchBlocks.size,
+                        onClick = { showLaunchGuide = true },
+                    )
+                }
             }
 
             if (availableWidgets.isNotEmpty()) {
@@ -628,6 +652,143 @@ private fun PluginHomeContent(
             onRestore = { updateWidgetConfig(HomeWidgetPreferences()) },
             onDismiss = { editingWidgets = false },
         )
+    }
+
+    if (showLaunchGuide && apkLaunchBlocks.isNotEmpty()) {
+        ApkLaunchGuideDialog(
+            blocks = apkLaunchBlocks,
+            onRetry = onRetryApkDiscovery,
+            onDismiss = { showLaunchGuide = false },
+        )
+    }
+}
+
+@Composable
+private fun ApkLaunchBlockedCard(
+    count: Int,
+    onClick: () -> Unit,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = LifeHubExpressiveShapes.tool,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = LifeHubSpacing.lg, vertical = LifeHubSpacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.xxs),
+            ) {
+                Text(
+                    text = stringResource(R.string.apk_launch_blocked_title, count),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    text = stringResource(R.string.apk_launch_blocked_card_message),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Spacer(modifier = Modifier.width(LifeHubSpacing.sm))
+            Icon(
+                painter = painterResource(R.drawable.ic_chevron_right),
+                contentDescription = null,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ApkLaunchGuideDialog(
+    blocks: List<ApkLaunchBlock>,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.apk_launch_blocked_dialog_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm)) {
+                Text(
+                    text = stringResource(R.string.apk_launch_blocked_message),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    text = stringResource(
+                        R.string.apk_launch_blocked_hint,
+                        stringResource(apkLaunchHintRes()),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                blocks.forEach { block ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = block.label,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        TextButton(
+                            onClick = {
+                                PluginLaunchSettings.open(context, block.packageName)
+                            },
+                        ) {
+                            Text(stringResource(R.string.apk_launch_blocked_open))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onRetry()
+                    onDismiss()
+                },
+            ) {
+                Text(stringResource(R.string.apk_launch_blocked_retry))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.apk_launch_blocked_close))
+            }
+        },
+    )
+}
+
+@StringRes
+private fun apkLaunchHintRes(): Int {
+    val manufacturer = Build.MANUFACTURER.lowercase()
+    val brand = Build.BRAND.lowercase()
+    return when {
+        "vivo" in manufacturer || "vivo" in brand || "iqoo" in brand ->
+            R.string.apk_launch_hint_vivo
+
+        "xiaomi" in manufacturer || "redmi" in brand ->
+            R.string.apk_launch_hint_xiaomi
+
+        "huawei" in manufacturer || "honor" in manufacturer || "honor" in brand ->
+            R.string.apk_launch_hint_huawei
+
+        "oppo" in manufacturer || "oneplus" in manufacturer || "realme" in manufacturer ->
+            R.string.apk_launch_hint_oppo
+
+        else -> R.string.apk_launch_hint_other
     }
 }
 

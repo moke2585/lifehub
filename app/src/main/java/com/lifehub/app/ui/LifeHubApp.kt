@@ -74,6 +74,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lifehub.app.R
 import com.lifehub.app.plugin.PluginRegistryState
 import com.lifehub.app.plugin.PluginRegistryViewModel
+import com.lifehub.app.plugin.apk.ApkLaunchBlock
 import com.lifehub.app.ui.theme.LifeHubMotion
 import com.lifehub.app.ui.theme.LocalReduceMotion
 import com.lifehub.pluginapi.PluginActionRequest
@@ -178,6 +179,7 @@ fun LifeHubApp(viewModel: PluginRegistryViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val standaloneIds by viewModel.standaloneIds.collectAsStateWithLifecycle()
     val quarantinedIds by viewModel.quarantinedIds.collectAsStateWithLifecycle()
+    val apkLaunchBlocks by viewModel.apkLaunchBlocks.collectAsStateWithLifecycle()
     val importState by viewModel.importState.collectAsStateWithLifecycle()
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -224,6 +226,8 @@ fun LifeHubApp(viewModel: PluginRegistryViewModel = viewModel()) {
             onStandaloneChange = viewModel::setStandalone,
             grantedCapabilities = viewModel::grantedCapabilities,
             onImportPlugin = launchImport,
+            apkLaunchBlocks = apkLaunchBlocks,
+            onRetryApkDiscovery = viewModel::retryApkDiscovery,
         )
     }
 
@@ -251,6 +255,8 @@ private fun PluginShell(
     onStandaloneChange: (String, Boolean) -> Unit,
     grantedCapabilities: (String) -> Set<String>,
     onImportPlugin: () -> Unit,
+    apkLaunchBlocks: List<ApkLaunchBlock>,
+    onRetryApkDiscovery: () -> Unit,
 ) {
     val tabs = remember(plugins, standaloneIds) {
         plugins.filter { it.status == PluginStatus.ENABLED && it.pluginId in standaloneIds }
@@ -334,6 +340,8 @@ private fun PluginShell(
                         onStandaloneChange = onStandaloneChange,
                         grantedCapabilities = grantedCapabilities,
                         onImportPlugin = onImportPlugin,
+                        apkLaunchBlocks = apkLaunchBlocks,
+                        onRetryApkDiscovery = onRetryApkDiscovery,
                     )
                 } else {
                     val plugin = tabs.firstOrNull { it.pluginId == tabId }
@@ -371,6 +379,8 @@ private fun PluginRoutes(
     onStandaloneChange: (String, Boolean) -> Unit,
     grantedCapabilities: (String) -> Set<String>,
     onImportPlugin: () -> Unit,
+    apkLaunchBlocks: List<ApkLaunchBlock>,
+    onRetryApkDiscovery: () -> Unit,
 ) {
     var selectedPluginId by rememberSaveable { mutableStateOf<String?>(null) }
     var pagePluginId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -656,6 +666,8 @@ private fun PluginRoutes(
                 onImportPlugin = onImportPlugin,
                 onOpenMarket = { marketOpen = true },
                 recentPluginIds = recentPluginIds,
+                apkLaunchBlocks = apkLaunchBlocks,
+                onRetryApkDiscovery = onRetryApkDiscovery,
             )
         }
     }

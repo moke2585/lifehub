@@ -2,6 +2,7 @@ package com.lifehub.app.plugin.apk
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ProviderInfo
 import android.net.Uri
 import android.os.Bundle
 import android.util.Base64
@@ -18,6 +19,9 @@ import com.lifehub.pluginapi.PluginPathRules
 import com.lifehub.app.plugin.PluginPackageSource
 import com.lifehub.app.plugin.PluginPackageTrust
 import java.io.InputStream
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 
@@ -29,6 +33,18 @@ data class ApkPluginHandle(
     val signerFingerprint: String,
     /** 系统首次安装时间，用于识别卸载重装后需要重新迁移数据。 */
     val firstInstallTime: Long,
+)
+
+/**
+ * 已安装、能被包管理器发现，但被系统限制启动的插件。
+ *
+ * 部分厂商 ROM（如 vivo）默认关闭插件的「关联启动」权限，宿主调用
+ * provider 时系统不会拉起插件进程，表现为 `Unknown authority`。
+ */
+data class ApkLaunchBlock(
+    val packageName: String,
+    val label: String,
+    val authority: String,
 )
 
 /**
@@ -47,6 +63,11 @@ class ApkPluginPackageSource(
 
     @Volatile
     private var handles: Map<String, ApkPluginHandle>? = null
+
+    private val _launchBlocks = MutableStateFlow<List<ApkLaunchBlock>>(emptyList())
+
+    /** 被系统限制启动的插件列表，用于在界面上引导用户开启关联启动。 */
+    val launchBlocks: StateFlow<List<ApkLaunchBlock>> = _launchBlocks.asStateFlow()
 
     override fun pluginIds(): List<String> = discover().keys.sorted()
 
@@ -172,6 +193,7 @@ class ApkPluginPackageSource(
         synchronized(this) {
             handles?.let { return it }
             val discovered = linkedMapOf<String, ApkPluginHandle>()
+            val blocked = mutableListOf<ApkLaunchBlock>()
             val intent = Intent(PluginApkProtocol.ACTION_DISCOVER)
             val providers = runCatching {
                 packageManager.queryIntentContentProviders(intent, 0)
@@ -184,6 +206,23 @@ class ApkPluginPackageSource(
                 if (providerInfo.packageName == context.packageName) return@forEach
                 if (!providerInfo.exported) return@forEach
                 val authority = providerInfo.authority ?: return@forEach
+                val acquired = runCatching {
+                    resolver.acquireContentProviderClient(Uri.parse("content://$authority"))
+                        ?.use { true } ?: false
+                }
+                if (acquired.getOrNull() != true) {
+                    // 可被发现却拿不到 provider：通常是系统关闭了该插件的关联启动权限。
+                    blocked += ApkLaunchBlock(
+                        packageName = providerInfo.packageName,
+                        label = applicationLabel(providerInfo),
+                        authority = authority,
+                    )
+                    log(
+                        "apk_plugin_start_blocked package=${providerInfo.packageName} " +
+                            "error=${acquired.exceptionOrNull()?.message}",
+                    )
+                    return@forEach
+                }
 
                 val versionBundle = callRaw(authority, PluginApkProtocol.METHOD_VERSION, null)
                     ?: return@forEach
@@ -217,6 +256,7 @@ class ApkPluginPackageSource(
             }
             // 空的发现结果不缓存：插件进程可能刚被系统冻结，下一次调用重试。
             handles = discovered.takeIf { it.isNotEmpty() }
+            _launchBlocks.value = blocked
             return discovered
         }
     }
@@ -328,8 +368,13 @@ class ApkPluginPackageSource(
         return getString(PluginApkProtocol.KEY_JSON)
     }
 
-    private fun packageVersionCode(packageName: String): Long {
-        val info = runCatching {
+    private fun applicationLabel(info: ProviderInfo): String =
+        runCatching { packageManager.getApplicationLabel(info.applicationInfo).toString() }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: info.packageName
+
+    private fun packageVersionCode(packageName: String): Long {        val info = runCatching {
             packageManager.getPackageInfo(packageName, 0)
         }.getOrNull() ?: return 0L
         return ApkPackageInspector.versionCode(info)
