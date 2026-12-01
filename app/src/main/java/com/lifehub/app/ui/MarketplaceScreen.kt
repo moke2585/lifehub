@@ -541,6 +541,12 @@ private fun StatusChip(status: MarketStatus) {
             MaterialTheme.colorScheme.onTertiaryContainer,
         )
 
+        MarketStatus.AWAITING_INDEX -> ChipStyle(
+            R.string.market_awaiting_index,
+            MaterialTheme.colorScheme.tertiaryContainer,
+            MaterialTheme.colorScheme.onTertiaryContainer,
+        )
+
         MarketStatus.UP_TO_DATE -> ChipStyle(
             R.string.market_up_to_date,
             MaterialTheme.colorScheme.surfaceVariant,

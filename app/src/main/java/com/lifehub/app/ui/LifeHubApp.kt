@@ -75,6 +75,8 @@ import com.lifehub.app.R
 import com.lifehub.app.plugin.PluginRegistryState
 import com.lifehub.app.plugin.PluginRegistryViewModel
 import com.lifehub.app.plugin.apk.ApkLaunchBlock
+import com.lifehub.app.update.AppUpdateState
+import com.lifehub.app.update.AppUpdateViewModel
 import com.lifehub.app.ui.theme.LifeHubMotion
 import com.lifehub.app.ui.theme.LocalReduceMotion
 import com.lifehub.pluginapi.PluginActionRequest
@@ -175,11 +177,15 @@ private fun pageStackTransition(direction: Int, reduceMotion: Boolean): ContentT
  * 根导航：底部标签栏固定包含插件管理，其余标签由用户为已启用插件开启。
  */
 @Composable
-fun LifeHubApp(viewModel: PluginRegistryViewModel = viewModel()) {
+fun LifeHubApp(
+    viewModel: PluginRegistryViewModel = viewModel(),
+    updateViewModel: AppUpdateViewModel = viewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val standaloneIds by viewModel.standaloneIds.collectAsStateWithLifecycle()
     val quarantinedIds by viewModel.quarantinedIds.collectAsStateWithLifecycle()
     val apkLaunchBlocks by viewModel.apkLaunchBlocks.collectAsStateWithLifecycle()
+    val appUpdateState by updateViewModel.state.collectAsStateWithLifecycle()
     val importState by viewModel.importState.collectAsStateWithLifecycle()
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -228,6 +234,9 @@ fun LifeHubApp(viewModel: PluginRegistryViewModel = viewModel()) {
             onImportPlugin = launchImport,
             apkLaunchBlocks = apkLaunchBlocks,
             onRetryApkDiscovery = viewModel::retryApkDiscovery,
+            appUpdateState = appUpdateState,
+            onCheckAppUpdate = updateViewModel::check,
+            onInstallAppUpdate = updateViewModel::downloadAndInstall,
         )
     }
 
@@ -257,6 +266,9 @@ private fun PluginShell(
     onImportPlugin: () -> Unit,
     apkLaunchBlocks: List<ApkLaunchBlock>,
     onRetryApkDiscovery: () -> Unit,
+    appUpdateState: AppUpdateState,
+    onCheckAppUpdate: (Boolean) -> Unit,
+    onInstallAppUpdate: () -> Unit,
 ) {
     val tabs = remember(plugins, standaloneIds) {
         plugins.filter { it.status == PluginStatus.ENABLED && it.pluginId in standaloneIds }
@@ -342,6 +354,9 @@ private fun PluginShell(
                         onImportPlugin = onImportPlugin,
                         apkLaunchBlocks = apkLaunchBlocks,
                         onRetryApkDiscovery = onRetryApkDiscovery,
+                        appUpdateState = appUpdateState,
+                        onCheckAppUpdate = onCheckAppUpdate,
+                        onInstallAppUpdate = onInstallAppUpdate,
                     )
                 } else {
                     val plugin = tabs.firstOrNull { it.pluginId == tabId }
@@ -381,6 +396,9 @@ private fun PluginRoutes(
     onImportPlugin: () -> Unit,
     apkLaunchBlocks: List<ApkLaunchBlock>,
     onRetryApkDiscovery: () -> Unit,
+    appUpdateState: AppUpdateState,
+    onCheckAppUpdate: (Boolean) -> Unit,
+    onInstallAppUpdate: () -> Unit,
 ) {
     var selectedPluginId by rememberSaveable { mutableStateOf<String?>(null) }
     var pagePluginId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -668,6 +686,9 @@ private fun PluginRoutes(
                 recentPluginIds = recentPluginIds,
                 apkLaunchBlocks = apkLaunchBlocks,
                 onRetryApkDiscovery = onRetryApkDiscovery,
+                appUpdateState = appUpdateState,
+                onCheckAppUpdate = onCheckAppUpdate,
+                onInstallAppUpdate = onInstallAppUpdate,
             )
         }
     }

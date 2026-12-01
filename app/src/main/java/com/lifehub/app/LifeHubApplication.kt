@@ -14,6 +14,7 @@ import com.lifehub.app.market.index.BundledPluginIndex
 import com.lifehub.app.market.index.HttpIndexClient
 import com.lifehub.app.market.index.PluginIndexCache
 import com.lifehub.app.market.index.PluginIndexRepository
+import com.lifehub.app.market.index.PluginReleaseLookup
 import com.lifehub.app.market.install.MarketplaceInstaller
 import com.lifehub.app.plugin.AssetPluginPackageSource
 import com.lifehub.app.plugin.CompositePluginPackageSource
@@ -36,6 +37,7 @@ import com.lifehub.app.plugin.apk.TravelLegacyMigration
 import com.lifehub.app.plugin.zip.PluginZipImporter
 import com.lifehub.app.plugin.zip.SharedPreferencesPluginSignerStore
 import com.lifehub.app.plugins.FirstPartyPluginHandlers
+import com.lifehub.app.update.AppUpdateManager
 import com.lifehub.pluginapi.HostInfo
 import com.lifehub.pluginapi.PluginApiVersion
 import com.lifehub.pluginapi.PluginLifecycleHandler
@@ -69,6 +71,12 @@ class LifeHubApplication : Application() {
             log = { message -> AppLog.event(AppLog.Category.PLUGIN, message) },
         )
     }
+
+    /** 宿主自动更新检查（GitHub Release）。 */
+    val appUpdateManager: AppUpdateManager by lazy { AppUpdateManager(this) }
+
+    /** 插件仓库最新 Release 查询，用于市场提示先于签名索引的更新。 */
+    val pluginReleaseLookup: PluginReleaseLookup by lazy { PluginReleaseLookup() }
 
     private val migrationStateStore: SharedPreferencesMigrationStateStore by lazy {
         SharedPreferencesMigrationStateStore(
@@ -295,6 +303,7 @@ class LifeHubApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         AppLog.event(AppLog.Category.STARTUP, "application_created")
+        appUpdateManager.check(force = false)
         migrationScope.launch {
             val changed = listOf(
                 ledgerApkMigration.migrateIfNeeded().getOrNull()?.changed == true,

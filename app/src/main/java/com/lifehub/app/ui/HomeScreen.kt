@@ -2,6 +2,8 @@ package com.lifehub.app.ui
 
 import android.content.Context
 import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -22,6 +24,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
@@ -30,6 +34,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,26 +44,35 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import androidx.compose.animation.AnimatedVisibility
@@ -85,6 +99,8 @@ import com.lifehub.app.R
 import com.lifehub.app.plugin.PluginRegistryState
 import com.lifehub.app.plugin.apk.ApkLaunchBlock
 import com.lifehub.app.plugin.apk.PluginLaunchSettings
+import com.lifehub.app.update.AppUpdateRelease
+import com.lifehub.app.update.AppUpdateState
 import com.lifehub.app.ui.theme.LifeHubContentWidth
 import com.lifehub.app.ui.theme.LifeHubElevation
 import com.lifehub.app.ui.theme.LifeHubSizes
@@ -102,6 +118,8 @@ import com.lifehub.pluginapi.PluginDescriptor
 import com.lifehub.pluginapi.PluginManifest
 import com.lifehub.pluginapi.PluginPage
 import com.lifehub.pluginapi.PluginStatus
+import java.util.Locale
+import kotlinx.coroutines.launch
 
 /**
  * 插件主页：已启用的工具优先展示并可直接打开，未启用插件提供明确的启用入口。
@@ -126,80 +144,114 @@ fun HomeScreen(
     recentPluginIds: List<String> = emptyList(),
     apkLaunchBlocks: List<ApkLaunchBlock> = emptyList(),
     onRetryApkDiscovery: () -> Unit = {},
+    appUpdateState: AppUpdateState = AppUpdateState.Idle,
+    onCheckAppUpdate: (Boolean) -> Unit = {},
+    onInstallAppUpdate: () -> Unit = {},
 ) {
     val themeStore = LocalThemePreferenceStore.current
     var showAppearance by remember { mutableStateOf(false) }
-    Scaffold(
-        modifier = modifier,
-        topBar = {
-            LifeHubTopBar(
-                title = { LifeHubTopBarTitle(stringResource(R.string.app_name)) },
-                actions = {
-                    if (themeStore != null) {
-                        IconButton(onClick = { showAppearance = true }) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_theme),
-                                contentDescription = stringResource(R.string.appearance_title),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    IconButton(onClick = onOpenSearch) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_search),
-                            contentDescription = stringResource(R.string.home_search),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    IconButton(onClick = onOpenMarket) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_market),
-                            contentDescription = stringResource(R.string.market_open),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    IconButton(onClick = onImportPlugin) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_import),
-                            contentDescription = stringResource(R.string.plugin_import_action),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    TextButton(
-                        onClick = onOpenBackup,
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.primary,
-                        ),
-                    ) {
-                        Text(stringResource(R.string.home_backup))
-                    }
-                },
-            )
-        },
-    ) { innerPadding ->
-        val contentModifier = Modifier
-            .fillMaxSize()
-            .padding(innerPadding)
+    var dismissedUpdateVersion by rememberSaveable { mutableStateOf<String?>(null) }
+    var dismissedUpdateFailure by rememberSaveable { mutableStateOf(false) }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
 
-        when (state) {
-            PluginRegistryState.Loading -> LoadingContent(contentModifier)
-            is PluginRegistryState.Failed -> FailedContent(state.message, contentModifier)
-            is PluginRegistryState.Ready -> PluginHomeContent(
-                plugins = state.plugins,
-                quarantinedIds = quarantinedIds,
-                onPluginClick = onPluginClick,
-                onPluginOpen = onPluginOpen,
-                onPluginQuickCreate = onPluginQuickCreate,
-                onPluginWidgetOpen = onPluginWidgetOpen,
-                loadWidgetData = loadWidgetData,
-                onPluginToggle = onPluginToggle,
-                onPluginReinstall = onPluginReinstall,
-                recentPluginIds = recentPluginIds,
-                apkLaunchBlocks = apkLaunchBlocks,
-                onRetryApkDiscovery = onRetryApkDiscovery,
-                modifier = contentModifier,
-            )
+    LaunchedEffect(appUpdateState) {
+        if (appUpdateState !is AppUpdateState.Failed) dismissedUpdateFailure = false
+    }
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            gesturesEnabled = true,
+            drawerContent = {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    HomeDrawer(
+                        themeAvailable = themeStore != null,
+                        updateState = appUpdateState,
+                        onTheme = {
+                            showAppearance = true
+                            scope.launch { drawerState.close() }
+                        },
+                        onMarket = {
+                            onOpenMarket()
+                            scope.launch { drawerState.close() }
+                        },
+                        onImport = {
+                            onImportPlugin()
+                            scope.launch { drawerState.close() }
+                        },
+                        onBackup = {
+                            onOpenBackup()
+                            scope.launch { drawerState.close() }
+                        },
+                        onCheckUpdate = {
+                            scope.launch { drawerState.close() }
+                            if (appUpdateState is AppUpdateState.Available) {
+                                dismissedUpdateVersion = null
+                            } else {
+                                onCheckAppUpdate(true)
+                            }
+                        },
+                    )
+                }
+            },
+        ) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Scaffold(
+                    modifier = modifier,
+                    topBar = {
+                        LifeHubTopBar(
+                            title = { LifeHubTopBarTitle(stringResource(R.string.app_name)) },
+                            navigationIcon = {
+                                IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_menu),
+                                        contentDescription = stringResource(R.string.drawer_open),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            },
+                            actions = {
+                                IconButton(onClick = onOpenSearch) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_search),
+                                        contentDescription = stringResource(R.string.home_search),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            },
+                        )
+                    },
+                ) { innerPadding ->
+                    val contentModifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+
+                    when (state) {
+                        PluginRegistryState.Loading -> LoadingContent(contentModifier)
+                        is PluginRegistryState.Failed -> FailedContent(state.message, contentModifier)
+                        is PluginRegistryState.Ready -> PluginHomeContent(
+                            plugins = state.plugins,
+                            quarantinedIds = quarantinedIds,
+                            onPluginClick = onPluginClick,
+                            onPluginOpen = onPluginOpen,
+                            onPluginQuickCreate = onPluginQuickCreate,
+                            onPluginWidgetOpen = onPluginWidgetOpen,
+                            loadWidgetData = loadWidgetData,
+                            onPluginToggle = onPluginToggle,
+                            onPluginReinstall = onPluginReinstall,
+                            recentPluginIds = recentPluginIds,
+                            apkLaunchBlocks = apkLaunchBlocks,
+                            onRetryApkDiscovery = onRetryApkDiscovery,
+                            modifier = contentModifier,
+                        )
+                    }
+                }
+            }
         }
+    }
+
+    if (drawerState.isOpen) {
+        BackHandler { scope.launch { drawerState.close() } }
     }
 
     if (showAppearance && themeStore != null) {
@@ -217,7 +269,233 @@ fun HomeScreen(
             onDismiss = { showAppearance = false },
         )
     }
+
+    when (val update = appUpdateState) {
+        is AppUpdateState.Available -> {
+            if (update.release.version != dismissedUpdateVersion) {
+                AppUpdateAvailableDialog(
+                    release = update.release,
+                    onUpdate = onInstallAppUpdate,
+                    onDismiss = { dismissedUpdateVersion = update.release.version },
+                )
+            }
+        }
+
+        is AppUpdateState.Downloading, is AppUpdateState.Installing -> {
+            AppUpdateProgressDialog(update)
+        }
+
+        is AppUpdateState.Failed -> {
+            if (update.release != null && !dismissedUpdateFailure) {
+                AppUpdateFailedDialog(
+                    message = update.message,
+                    onRetry = onInstallAppUpdate,
+                    onDismiss = { dismissedUpdateFailure = true },
+                )
+            }
+        }
+
+        else -> Unit
+    }
 }
+
+@Composable
+private fun HomeDrawer(
+    themeAvailable: Boolean,
+    updateState: AppUpdateState,
+    onTheme: () -> Unit,
+    onMarket: () -> Unit,
+    onImport: () -> Unit,
+    onBackup: () -> Unit,
+    onCheckUpdate: () -> Unit,
+) {
+    ModalDrawerSheet(modifier = Modifier.fillMaxWidth(0.75f)) {
+        Column(
+            modifier = Modifier.padding(
+                horizontal = LifeHubSpacing.lg,
+                vertical = LifeHubSpacing.xl,
+            ),
+            verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
+        ) {
+            Text(
+                text = stringResource(R.string.app_name),
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Text(
+                text = stringResource(R.string.drawer_version, BuildConfig.VERSION_NAME),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        if (themeAvailable) {
+            DrawerEntry(
+                icon = R.drawable.ic_theme,
+                label = stringResource(R.string.drawer_theme),
+                onClick = onTheme,
+            )
+        }
+        DrawerEntry(
+            icon = R.drawable.ic_market,
+            label = stringResource(R.string.drawer_market),
+            onClick = onMarket,
+        )
+        DrawerEntry(
+            icon = R.drawable.ic_import,
+            label = stringResource(R.string.drawer_import),
+            onClick = onImport,
+        )
+        DrawerEntry(
+            icon = R.drawable.ic_notes,
+            label = stringResource(R.string.drawer_backup),
+            onClick = onBackup,
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        NavigationDrawerItem(
+            label = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(stringResource(R.string.drawer_check_update))
+                    Text(
+                        text = updateStatusText(updateState),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            icon = {
+                Icon(
+                    painter = painterResource(R.drawable.ic_refresh),
+                    contentDescription = null,
+                )
+            },
+            selected = false,
+            onClick = onCheckUpdate,
+            modifier = Modifier.padding(horizontal = LifeHubSpacing.md),
+        )
+    }
+}
+
+@Composable
+private fun DrawerEntry(
+    @DrawableRes icon: Int,
+    label: String,
+    onClick: () -> Unit,
+) {
+    NavigationDrawerItem(
+        label = { Text(label) },
+        icon = { Icon(painter = painterResource(icon), contentDescription = null) },
+        selected = false,
+        onClick = onClick,
+        modifier = Modifier.padding(horizontal = LifeHubSpacing.md),
+    )
+}
+
+@Composable
+private fun updateStatusText(state: AppUpdateState): String = when (state) {
+    AppUpdateState.Idle -> stringResource(R.string.update_status_idle)
+    AppUpdateState.Checking -> stringResource(R.string.update_status_checking)
+    AppUpdateState.UpToDate -> stringResource(R.string.update_status_current)
+    is AppUpdateState.Available -> stringResource(
+        R.string.update_status_available,
+        state.release.version,
+    )
+
+    is AppUpdateState.Downloading -> stringResource(R.string.update_downloading)
+    is AppUpdateState.Installing -> stringResource(R.string.update_installing)
+    is AppUpdateState.Failed -> state.message
+}
+
+@Composable
+private fun AppUpdateAvailableDialog(
+    release: AppUpdateRelease,
+    onUpdate: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.update_dialog_title, release.version)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm),
+            ) {
+                Text(
+                    text = release.notes.takeIf { it.isNotBlank() }
+                        ?: stringResource(R.string.update_dialog_notes_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (release.apkSize > 0) {
+                    Text(
+                        text = stringResource(
+                            R.string.update_dialog_size,
+                            formatUpdateSize(release.apkSize),
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onUpdate) {
+                Text(stringResource(R.string.update_now))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.update_later))
+            }
+        },
+    )
+}
+
+@Composable
+private fun AppUpdateProgressDialog(state: AppUpdateState) {
+    val message = when (state) {
+        is AppUpdateState.Downloading -> stringResource(R.string.update_downloading)
+        else -> stringResource(R.string.update_installing)
+    }
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text(stringResource(R.string.app_name)) },
+        text = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.md),
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(LifeHubSizes.icon))
+                Text(message)
+            }
+        },
+        confirmButton = {},
+    )
+}
+
+@Composable
+private fun AppUpdateFailedDialog(
+    message: String,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.update_failed_title)) },
+        text = { Text(message) },
+        confirmButton = {
+            TextButton(onClick = onRetry) {
+                Text(stringResource(R.string.update_retry))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.update_close))
+            }
+        },
+    )
+}
+
+private fun formatUpdateSize(bytes: Long): String =
+    String.format(Locale.getDefault(), "%.1f MB", bytes / 1024f / 1024f)
 
 @Composable
 private fun AppearanceDialog(

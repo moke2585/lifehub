@@ -38,6 +38,13 @@ class MarketplaceViewModel(application: Application) : AndroidViewModel(applicat
     private var awaitingInstall = false
     private var pendingPermissionApk: VerifiedApk? = null
 
+    private val releaseLookup = app.pluginReleaseLookup
+
+    /** pluginId → 插件仓库最新 Release 版本，用于提示先于索引同步的更新。 */
+    private var releaseVersions: Map<String, String> = emptyMap()
+    private var lastRefreshAttempt = 0L
+    private var checkingReleases = false
+
     init {
         viewModelScope.launch {
             val snapshot = withContext(Dispatchers.IO) { repository.loadCached() }
@@ -82,10 +89,12 @@ class MarketplaceViewModel(application: Application) : AndroidViewModel(applicat
 
     fun refresh() {
         if (_state.value.refreshing) return
+        lastRefreshAttempt = System.currentTimeMillis()
         _state.update { it.copy(refreshing = true) }
         viewModelScope.launch {
             val snapshot = withContext(Dispatchers.IO) { repository.refresh() }
             apply(snapshot, refreshing = false)
+            refreshReleaseVersions(force = true)
         }
     }
 
@@ -93,6 +102,12 @@ class MarketplaceViewModel(application: Application) : AndroidViewModel(applicat
     fun onResume() {
         app.apkPluginSource.refresh()
         rebuildEntries()
+        // 索引最多每 5 分钟自动拉取一次，避免每次返回都请求网络。
+        if (!_state.value.refreshing &&
+            System.currentTimeMillis() - lastRefreshAttempt > INDEX_REFRESH_INTERVAL_MS
+        ) {
+            refresh()
+        }
         val pending = pendingPermissionApk
         if (pending != null && installer.canRequestPackageInstalls()) {
             _state.update { it.copy(operation = MarketOperation.ApkConfirm(pending)) }
@@ -265,6 +280,28 @@ class MarketplaceViewModel(application: Application) : AndroidViewModel(applicat
                 refreshing = refreshing,
             )
         }
+        refreshReleaseVersions(force = false)
+    }
+
+    /** 查询已索引 APK 插件仓库的最新 Release；结果只影响“待索引更新”提示。 */
+    private fun refreshReleaseVersions(force: Boolean) {
+        val index = latestIndex ?: return
+        if (checkingReleases) return
+        val apkPlugins = index.plugins.filter { it.isApk && it.repo.isNotBlank() }
+        if (apkPlugins.isEmpty()) return
+        checkingReleases = true
+        viewModelScope.launch {
+            val versions = withContext(Dispatchers.IO) {
+                apkPlugins.mapNotNull { plugin ->
+                    releaseLookup.latestVersion(plugin.repo, force)?.let { plugin.pluginId to it }
+                }.toMap()
+            }
+            checkingReleases = false
+            if (versions != releaseVersions) {
+                releaseVersions = versions
+                rebuildEntries()
+            }
+        }
     }
 
     private fun rebuildEntries() {
@@ -339,20 +376,29 @@ class MarketplaceViewModel(application: Application) : AndroidViewModel(applicat
             )
         }
         val handle = app.apkPluginSource.installedHandle(plugin.pluginId)
-            ?: return MarketEntry(
-                plugin = plugin,
-                status = MarketStatus.NOT_INSTALLED,
-                installedVersion = null,
-                note = if (descriptor?.source == PluginSource.BUILT_IN) {
-                    "安装后替代内置版本"
-                } else {
-                    null
-                },
-            )
         val installedVersion = descriptor?.manifest?.version
+        val awaitingVersion = awaitingIndexVersion(plugin, installedVersion)
+        if (handle == null) {
+            return MarketEntry(
+                plugin = plugin,
+                status = if (awaitingVersion != null) {
+                    MarketStatus.AWAITING_INDEX
+                } else {
+                    MarketStatus.NOT_INSTALLED
+                },
+                installedVersion = null,
+                note = awaitingVersion?.let { "GitHub 已发布 $it，等待索引同步" }
+                    ?: if (descriptor?.source == PluginSource.BUILT_IN) {
+                        "安装后替代内置版本"
+                    } else {
+                        null
+                    },
+            )
+        }
         val indexVersionCode = plugin.versionCode
         val status = when {
             handle.signerFingerprint != plugin.signerSha256 -> MarketStatus.SIGNER_MISMATCH
+            awaitingVersion != null -> MarketStatus.AWAITING_INDEX
             indexVersionCode != null && indexVersionCode > handle.versionCode ->
                 MarketStatus.UPDATE_AVAILABLE
 
@@ -365,8 +411,25 @@ class MarketplaceViewModel(application: Application) : AndroidViewModel(applicat
             plugin = plugin,
             status = status,
             installedVersion = installedVersion,
-            note = if (status == MarketStatus.SIGNER_MISMATCH) "签名者与已安装版本不一致" else null,
+            note = when (status) {
+                MarketStatus.SIGNER_MISMATCH -> "签名者与已安装版本不一致"
+                MarketStatus.AWAITING_INDEX -> "GitHub 已发布 $awaitingVersion，等待索引同步"
+                else -> null
+            },
         )
+    }
+
+    /** GitHub 版本高于索引且高于已安装版本时，返回该版本号。 */
+    private fun awaitingIndexVersion(
+        plugin: IndexedPlugin,
+        installedVersion: String?,
+    ): String? {
+        val latest = releaseVersions[plugin.pluginId] ?: return null
+        if (!PluginVersion.isNewer(latest, plugin.version)) return null
+        if (installedVersion != null && !PluginVersion.isNewer(latest, installedVersion)) {
+            return null
+        }
+        return latest
     }
 
     private fun zipEntry(plugin: IndexedPlugin, descriptor: PluginDescriptor?): MarketEntry {
@@ -410,5 +473,9 @@ class MarketplaceViewModel(application: Application) : AndroidViewModel(applicat
         data class Apk(val verified: VerifiedApk) : Prepared
 
         data class Zip(val preview: PluginImportPreview) : Prepared
+    }
+
+    private companion object {
+        const val INDEX_REFRESH_INTERVAL_MS = 5L * 60 * 1000
     }
 }

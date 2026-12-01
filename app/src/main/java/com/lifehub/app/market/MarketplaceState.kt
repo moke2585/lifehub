@@ -8,7 +8,8 @@ import com.lifehub.app.plugin.zip.PluginImportPreview
 enum class MarketStatus {
     NOT_INSTALLED,
     UPDATE_AVAILABLE,
-    UP_TO_DATE,
+    /** GitHub 已发布新版本，但签名索引尚未同步，暂不能安装。 */
+    AWAITING_INDEX,    UP_TO_DATE,
     INDEX_OLDER,
     SIGNER_MISMATCH,
     CONFLICT,
