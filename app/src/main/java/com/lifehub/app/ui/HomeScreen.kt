@@ -133,165 +133,69 @@ fun HomeScreen(
     loadWidgetData: suspend (String, String, Map<String, String>) -> PluginDataResult,
     onPluginToggle: (String, Boolean) -> Unit,
     onPluginReinstall: (String) -> Unit,
-    onOpenBackup: () -> Unit,
     onOpenSearch: () -> Unit,
-    onImportPlugin: () -> Unit,
-    onOpenMarket: () -> Unit,
     modifier: Modifier = Modifier,
     recentPluginIds: List<String> = emptyList(),
     apkLaunchBlocks: List<ApkLaunchBlock> = emptyList(),
     onRetryApkDiscovery: () -> Unit = {},
-    appUpdateState: AppUpdateState = AppUpdateState.Idle,
-    onCheckAppUpdate: (Boolean) -> Unit = {},
-    onInstallAppUpdate: () -> Unit = {},
+    onOpenDrawer: (() -> Unit)? = null,
 ) {
-    val themeStore = LocalThemePreferenceStore.current
-    var showAppearance by remember { mutableStateOf(false) }
-    var dismissedUpdateVersion by rememberSaveable { mutableStateOf<String?>(null) }
-    var dismissedUpdateFailure by rememberSaveable { mutableStateOf(false) }
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
-
-    LaunchedEffect(appUpdateState) {
-        if (appUpdateState !is AppUpdateState.Failed) dismissedUpdateFailure = false
-    }
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        gesturesEnabled = true,
-        drawerContent = {
-            HomeDrawer(
-                themeAvailable = themeStore != null,
-                updateState = appUpdateState,
-                onTheme = {
-                    showAppearance = true
-                    scope.launch { drawerState.close() }
-                },
-                onMarket = {
-                    onOpenMarket()
-                    scope.launch { drawerState.close() }
-                },
-                onImport = {
-                    onImportPlugin()
-                    scope.launch { drawerState.close() }
-                },
-                onBackup = {
-                    onOpenBackup()
-                    scope.launch { drawerState.close() }
-                },
-                onCheckUpdate = {
-                    scope.launch { drawerState.close() }
-                    if (appUpdateState is AppUpdateState.Available) {
-                        dismissedUpdateVersion = null
-                    } else {
-                        onCheckAppUpdate(true)
-                    }
-                },
-            )
-        },
-    ) {
-        Scaffold(
-            modifier = modifier,
-            topBar = {
-                LifeHubTopBar(
-                    title = { LifeHubTopBarTitle(stringResource(R.string.app_name)) },
-                    navigationIcon = {
-                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
+    Scaffold(
+        modifier = modifier,
+        topBar = {
+            LifeHubTopBar(
+                title = { LifeHubTopBarTitle(stringResource(R.string.app_name)) },
+                navigationIcon = {
+                    if (onOpenDrawer != null) {
+                        IconButton(onClick = onOpenDrawer) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_menu),
                                 contentDescription = stringResource(R.string.drawer_open),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                    },
-                    actions = {
-                        IconButton(onClick = onOpenSearch) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_search),
-                                contentDescription = stringResource(R.string.home_search),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    },
-                )
-            },
-        ) { innerPadding ->
-            val contentModifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onOpenSearch) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_search),
+                            contentDescription = stringResource(R.string.home_search),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
+        val contentModifier = Modifier
+            .fillMaxSize()
+            .padding(innerPadding)
 
-            when (state) {
-                PluginRegistryState.Loading -> LoadingContent(contentModifier)
-                is PluginRegistryState.Failed -> FailedContent(state.message, contentModifier)
-                is PluginRegistryState.Ready -> PluginHomeContent(
-                    plugins = state.plugins,
-                    quarantinedIds = quarantinedIds,
-                    onPluginClick = onPluginClick,
-                    onPluginOpen = onPluginOpen,
-                    onPluginQuickCreate = onPluginQuickCreate,
-                    onPluginWidgetOpen = onPluginWidgetOpen,
-                    loadWidgetData = loadWidgetData,
-                    onPluginToggle = onPluginToggle,
-                    onPluginReinstall = onPluginReinstall,
-                    recentPluginIds = recentPluginIds,
-                    apkLaunchBlocks = apkLaunchBlocks,
-                    onRetryApkDiscovery = onRetryApkDiscovery,
-                    modifier = contentModifier,
-                )
-            }
+        when (state) {
+            PluginRegistryState.Loading -> LoadingContent(contentModifier)
+            is PluginRegistryState.Failed -> FailedContent(state.message, contentModifier)
+            is PluginRegistryState.Ready -> PluginHomeContent(
+                plugins = state.plugins,
+                quarantinedIds = quarantinedIds,
+                onPluginClick = onPluginClick,
+                onPluginOpen = onPluginOpen,
+                onPluginQuickCreate = onPluginQuickCreate,
+                onPluginWidgetOpen = onPluginWidgetOpen,
+                loadWidgetData = loadWidgetData,
+                onPluginToggle = onPluginToggle,
+                onPluginReinstall = onPluginReinstall,
+                recentPluginIds = recentPluginIds,
+                apkLaunchBlocks = apkLaunchBlocks,
+                onRetryApkDiscovery = onRetryApkDiscovery,
+                modifier = contentModifier,
+            )
         }
-    }
-
-    if (drawerState.isOpen) {
-        BackHandler { scope.launch { drawerState.close() } }
-    }
-
-    if (showAppearance && themeStore != null) {
-        AppearanceDialog(
-            current = themeStore.mode,
-            dynamicColor = themeStore.dynamicColor,
-            dynamicColorSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
-            reduceMotion = themeStore.reduceMotion,
-            onSelect = { mode ->
-                themeStore.select(mode)
-                showAppearance = false
-            },
-            onDynamicColorChange = themeStore::selectDynamicColor,
-            onReduceMotionChange = themeStore::selectReduceMotion,
-            onDismiss = { showAppearance = false },
-        )
-    }
-
-    when (val update = appUpdateState) {
-        is AppUpdateState.Available -> {
-            if (update.release.version != dismissedUpdateVersion) {
-                AppUpdateAvailableDialog(
-                    release = update.release,
-                    onUpdate = onInstallAppUpdate,
-                    onDismiss = { dismissedUpdateVersion = update.release.version },
-                )
-            }
-        }
-
-        is AppUpdateState.Downloading, is AppUpdateState.Installing -> {
-            AppUpdateProgressDialog(update)
-        }
-
-        is AppUpdateState.Failed -> {
-            if (update.release != null && !dismissedUpdateFailure) {
-                AppUpdateFailedDialog(
-                    message = update.message,
-                    onRetry = onInstallAppUpdate,
-                    onDismiss = { dismissedUpdateFailure = true },
-                )
-            }
-        }
-
-        else -> Unit
     }
 }
 
 @Composable
-private fun HomeDrawer(
+internal fun HomeDrawer(
     themeAvailable: Boolean,
     updateState: AppUpdateState,
     onTheme: () -> Unit,
@@ -450,7 +354,7 @@ private fun updateStatusText(state: AppUpdateState): String = when (state) {
 }
 
 @Composable
-private fun AppUpdateAvailableDialog(
+internal fun AppUpdateAvailableDialog(
     release: AppUpdateRelease,
     onUpdate: () -> Unit,
     onDismiss: () -> Unit,
@@ -494,7 +398,7 @@ private fun AppUpdateAvailableDialog(
 }
 
 @Composable
-private fun AppUpdateProgressDialog(state: AppUpdateState) {
+internal fun AppUpdateProgressDialog(state: AppUpdateState) {
     val message = when (state) {
         is AppUpdateState.Downloading -> stringResource(R.string.update_downloading)
         else -> stringResource(R.string.update_installing)
@@ -516,7 +420,7 @@ private fun AppUpdateProgressDialog(state: AppUpdateState) {
 }
 
 @Composable
-private fun AppUpdateFailedDialog(
+internal fun AppUpdateFailedDialog(
     message: String,
     onRetry: () -> Unit,
     onDismiss: () -> Unit,
@@ -542,7 +446,7 @@ private fun formatUpdateSize(bytes: Long): String =
     String.format(Locale.getDefault(), "%.1f MB", bytes / 1024f / 1024f)
 
 @Composable
-private fun AppearanceDialog(
+internal fun AppearanceDialog(
     current: ThemeMode,
     dynamicColor: Boolean,
     dynamicColorSupported: Boolean,
@@ -1810,10 +1714,7 @@ private fun HomeScreenPreview() {
             loadWidgetData = { _, _, _ -> PluginDataResult() },
             onPluginToggle = { _, _ -> },
             onPluginReinstall = {},
-            onOpenBackup = {},
             onOpenSearch = {},
-            onImportPlugin = {},
-            onOpenMarket = {},
         )
     }
 }

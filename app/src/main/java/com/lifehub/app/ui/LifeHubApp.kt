@@ -1,6 +1,7 @@
 package com.lifehub.app.ui
 
 import android.content.Context
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,7 +37,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
@@ -51,6 +55,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -75,8 +80,10 @@ import com.lifehub.app.R
 import com.lifehub.app.plugin.PluginRegistryState
 import com.lifehub.app.plugin.PluginRegistryViewModel
 import com.lifehub.app.plugin.apk.ApkLaunchBlock
+import com.lifehub.app.ui.theme.LocalThemePreferenceStore
 import com.lifehub.app.update.AppUpdateState
 import com.lifehub.app.update.AppUpdateViewModel
+import kotlinx.coroutines.launch
 import com.lifehub.app.ui.theme.LifeHubMotion
 import com.lifehub.app.ui.theme.LocalReduceMotion
 import com.lifehub.pluginapi.PluginActionRequest
@@ -212,10 +219,7 @@ fun LifeHubApp(
             },
             onPluginToggle = { _, _ -> },
             onPluginReinstall = {},
-            onOpenBackup = {},
             onOpenSearch = {},
-            onImportPlugin = launchImport,
-            onOpenMarket = {},
         )
     } else {
         PluginShell(
@@ -283,8 +287,59 @@ private fun PluginShell(
     }
     BackHandler(enabled = selectedTabId != HOME_TAB) { selectedTabId = HOME_TAB }
 
-    // 官方 Material 3 自适应导航：手机使用底部导航栏，平板自动切换为左侧 NavigationRail。
-    NavigationSuiteScaffold(
+    val themeStore = LocalThemePreferenceStore.current
+    var showAppearance by remember { mutableStateOf(false) }
+    var dismissedUpdateVersion by rememberSaveable { mutableStateOf<String?>(null) }
+    var dismissedUpdateFailure by rememberSaveable { mutableStateOf(false) }
+    var backupOpen by rememberSaveable { mutableStateOf(false) }
+    var marketOpen by rememberSaveable { mutableStateOf(false) }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(appUpdateState) {
+        if (appUpdateState !is AppUpdateState.Failed) dismissedUpdateFailure = false
+    }
+
+    // 抽屉放在自适应导航外层，打开时覆盖底部栏/侧边栏，避免平板横屏布局冲突。
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = selectedTabId == HOME_TAB,
+        drawerContent = {
+            HomeDrawer(
+                themeAvailable = themeStore != null,
+                updateState = appUpdateState,
+                onTheme = {
+                    showAppearance = true
+                    scope.launch { drawerState.close() }
+                },
+                onMarket = {
+                    marketOpen = true
+                    scope.launch { drawerState.close() }
+                },
+                onImport = {
+                    onImportPlugin()
+                    scope.launch { drawerState.close() }
+                },
+                onBackup = {
+                    backupOpen = true
+                    scope.launch { drawerState.close() }
+                },
+                onCheckUpdate = {
+                    scope.launch { drawerState.close() }
+                    if (appUpdateState is AppUpdateState.Available) {
+                        dismissedUpdateVersion = null
+                    } else {
+                        onCheckAppUpdate(true)
+                    }
+                },
+            )
+        },
+    ) {
+        if (drawerState.isOpen) {
+            BackHandler { scope.launch { drawerState.close() } }
+        }
+        // 官方 Material 3 自适应导航：手机使用底部导航栏，平板自动切换为左侧 NavigationRail。
+        NavigationSuiteScaffold(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         navigationSuiteItems = {
             item(
@@ -351,12 +406,13 @@ private fun PluginShell(
                         onLoadData = onLoadData,
                         onStandaloneChange = onStandaloneChange,
                         grantedCapabilities = grantedCapabilities,
-                        onImportPlugin = onImportPlugin,
                         apkLaunchBlocks = apkLaunchBlocks,
                         onRetryApkDiscovery = onRetryApkDiscovery,
-                        appUpdateState = appUpdateState,
-                        onCheckAppUpdate = onCheckAppUpdate,
-                        onInstallAppUpdate = onInstallAppUpdate,
+                        marketOpen = marketOpen,
+                        onCloseMarket = { marketOpen = false },
+                        backupOpen = backupOpen,
+                        onCloseBackup = { backupOpen = false },
+                        onOpenDrawer = { scope.launch { drawerState.open() } },
                     )
                 } else {
                     val plugin = tabs.firstOrNull { it.pluginId == tabId }
@@ -376,6 +432,51 @@ private fun PluginShell(
             }
         }
     }
+    }
+
+    if (showAppearance && themeStore != null) {
+        AppearanceDialog(
+            current = themeStore.mode,
+            dynamicColor = themeStore.dynamicColor,
+            dynamicColorSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+            reduceMotion = themeStore.reduceMotion,
+            onSelect = { mode ->
+                themeStore.select(mode)
+                showAppearance = false
+            },
+            onDynamicColorChange = themeStore::selectDynamicColor,
+            onReduceMotionChange = themeStore::selectReduceMotion,
+            onDismiss = { showAppearance = false },
+        )
+    }
+
+    when (val update = appUpdateState) {
+        is AppUpdateState.Available -> {
+            if (update.release.version != dismissedUpdateVersion) {
+                AppUpdateAvailableDialog(
+                    release = update.release,
+                    onUpdate = onInstallAppUpdate,
+                    onDismiss = { dismissedUpdateVersion = update.release.version },
+                )
+            }
+        }
+
+        is AppUpdateState.Downloading, is AppUpdateState.Installing -> {
+            AppUpdateProgressDialog(update)
+        }
+
+        is AppUpdateState.Failed -> {
+            if (update.release != null && !dismissedUpdateFailure) {
+                AppUpdateFailedDialog(
+                    message = update.message,
+                    onRetry = onInstallAppUpdate,
+                    onDismiss = { dismissedUpdateFailure = true },
+                )
+            }
+        }
+
+        else -> Unit
+    }
 }
 
 @Composable
@@ -393,24 +494,23 @@ private fun PluginRoutes(
     onLoadData: suspend (String, String, String, Map<String, String>) -> PluginDataResult,
     onStandaloneChange: (String, Boolean) -> Unit,
     grantedCapabilities: (String) -> Set<String>,
-    onImportPlugin: () -> Unit,
     apkLaunchBlocks: List<ApkLaunchBlock>,
     onRetryApkDiscovery: () -> Unit,
-    appUpdateState: AppUpdateState,
-    onCheckAppUpdate: (Boolean) -> Unit,
-    onInstallAppUpdate: () -> Unit,
+    marketOpen: Boolean,
+    onCloseMarket: () -> Unit,
+    backupOpen: Boolean,
+    onCloseBackup: () -> Unit,
+    onOpenDrawer: () -> Unit,
 ) {
     var selectedPluginId by rememberSaveable { mutableStateOf<String?>(null) }
     var pagePluginId by rememberSaveable { mutableStateOf<String?>(null) }
     var pageStartId by rememberSaveable { mutableStateOf<String?>(null) }
     var pageStartParams by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var pendingEnable by remember { mutableStateOf<PluginDescriptor?>(null) }
-    var backupOpen by rememberSaveable { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var searchScopeId by rememberSaveable { mutableStateOf("") }
     var searchReturn by rememberSaveable { mutableStateOf(false) }
-    var marketOpen by rememberSaveable { mutableStateOf(false) }
     var marketPluginId by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val searchPrefs = remember {
@@ -471,13 +571,13 @@ private fun PluginRoutes(
             pagePluginId = null
             pageStartId = null
             pageStartParams = emptyMap()
-            backupOpen = false
             searchOpen = false
             searchQuery = ""
             searchScopeId = ""
             searchReturn = false
-            marketOpen = false
+            onCloseBackup()
             marketPluginId = null
+            onCloseMarket()
         }
     }
 
@@ -528,14 +628,14 @@ private fun PluginRoutes(
     ) { target ->
         when (target.kind) {
             AppRouteKind.Backup -> {
-                BackHandler(enabled = backupOpen) { backupOpen = false }
-                BackupScreen(onBack = { backupOpen = false })
+                BackHandler(enabled = backupOpen) { onCloseBackup() }
+                BackupScreen(onBack = onCloseBackup)
             }
 
             AppRouteKind.Market -> MarketplaceRoute(
                 initialPluginId = null,
                 onOpenDetail = { pluginId -> marketPluginId = pluginId },
-                onBack = { marketOpen = false },
+                onBack = onCloseMarket,
             )
 
             AppRouteKind.MarketDetail -> MarketplaceRoute(
@@ -679,16 +779,11 @@ private fun PluginRoutes(
                 },
                 onPluginToggle = requestToggle,
                 onPluginReinstall = onReinstallPlugin,
-                onOpenBackup = { backupOpen = true },
                 onOpenSearch = { searchOpen = true },
-                onImportPlugin = onImportPlugin,
-                onOpenMarket = { marketOpen = true },
                 recentPluginIds = recentPluginIds,
                 apkLaunchBlocks = apkLaunchBlocks,
                 onRetryApkDiscovery = onRetryApkDiscovery,
-                appUpdateState = appUpdateState,
-                onCheckAppUpdate = onCheckAppUpdate,
-                onInstallAppUpdate = onInstallAppUpdate,
+                onOpenDrawer = onOpenDrawer,
             )
         }
     }
