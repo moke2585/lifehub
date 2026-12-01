@@ -54,7 +54,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,13 +65,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import androidx.compose.animation.AnimatedVisibility
@@ -158,94 +155,88 @@ fun HomeScreen(
     LaunchedEffect(appUpdateState) {
         if (appUpdateState !is AppUpdateState.Failed) dismissedUpdateFailure = false
     }
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        ModalNavigationDrawer(
-            drawerState = drawerState,
-            gesturesEnabled = true,
-            drawerContent = {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    HomeDrawer(
-                        themeAvailable = themeStore != null,
-                        updateState = appUpdateState,
-                        onTheme = {
-                            showAppearance = true
-                            scope.launch { drawerState.close() }
-                        },
-                        onMarket = {
-                            onOpenMarket()
-                            scope.launch { drawerState.close() }
-                        },
-                        onImport = {
-                            onImportPlugin()
-                            scope.launch { drawerState.close() }
-                        },
-                        onBackup = {
-                            onOpenBackup()
-                            scope.launch { drawerState.close() }
-                        },
-                        onCheckUpdate = {
-                            scope.launch { drawerState.close() }
-                            if (appUpdateState is AppUpdateState.Available) {
-                                dismissedUpdateVersion = null
-                            } else {
-                                onCheckAppUpdate(true)
-                            }
-                        },
-                    )
-                }
-            },
-        ) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Scaffold(
-                    modifier = modifier,
-                    topBar = {
-                        LifeHubTopBar(
-                            title = { LifeHubTopBarTitle(stringResource(R.string.app_name)) },
-                            navigationIcon = {
-                                IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_menu),
-                                        contentDescription = stringResource(R.string.drawer_open),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            },
-                            actions = {
-                                IconButton(onClick = onOpenSearch) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_search),
-                                        contentDescription = stringResource(R.string.home_search),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            },
-                        )
-                    },
-                ) { innerPadding ->
-                    val contentModifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-
-                    when (state) {
-                        PluginRegistryState.Loading -> LoadingContent(contentModifier)
-                        is PluginRegistryState.Failed -> FailedContent(state.message, contentModifier)
-                        is PluginRegistryState.Ready -> PluginHomeContent(
-                            plugins = state.plugins,
-                            quarantinedIds = quarantinedIds,
-                            onPluginClick = onPluginClick,
-                            onPluginOpen = onPluginOpen,
-                            onPluginQuickCreate = onPluginQuickCreate,
-                            onPluginWidgetOpen = onPluginWidgetOpen,
-                            loadWidgetData = loadWidgetData,
-                            onPluginToggle = onPluginToggle,
-                            onPluginReinstall = onPluginReinstall,
-                            recentPluginIds = recentPluginIds,
-                            apkLaunchBlocks = apkLaunchBlocks,
-                            onRetryApkDiscovery = onRetryApkDiscovery,
-                            modifier = contentModifier,
-                        )
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = true,
+        drawerContent = {
+            HomeDrawer(
+                themeAvailable = themeStore != null,
+                updateState = appUpdateState,
+                onTheme = {
+                    showAppearance = true
+                    scope.launch { drawerState.close() }
+                },
+                onMarket = {
+                    onOpenMarket()
+                    scope.launch { drawerState.close() }
+                },
+                onImport = {
+                    onImportPlugin()
+                    scope.launch { drawerState.close() }
+                },
+                onBackup = {
+                    onOpenBackup()
+                    scope.launch { drawerState.close() }
+                },
+                onCheckUpdate = {
+                    scope.launch { drawerState.close() }
+                    if (appUpdateState is AppUpdateState.Available) {
+                        dismissedUpdateVersion = null
+                    } else {
+                        onCheckAppUpdate(true)
                     }
-                }
+                },
+            )
+        },
+    ) {
+        Scaffold(
+            modifier = modifier,
+            topBar = {
+                LifeHubTopBar(
+                    title = { LifeHubTopBarTitle(stringResource(R.string.app_name)) },
+                    navigationIcon = {
+                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_menu),
+                                contentDescription = stringResource(R.string.drawer_open),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = onOpenSearch) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_search),
+                                contentDescription = stringResource(R.string.home_search),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                )
+            },
+        ) { innerPadding ->
+            val contentModifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+
+            when (state) {
+                PluginRegistryState.Loading -> LoadingContent(contentModifier)
+                is PluginRegistryState.Failed -> FailedContent(state.message, contentModifier)
+                is PluginRegistryState.Ready -> PluginHomeContent(
+                    plugins = state.plugins,
+                    quarantinedIds = quarantinedIds,
+                    onPluginClick = onPluginClick,
+                    onPluginOpen = onPluginOpen,
+                    onPluginQuickCreate = onPluginQuickCreate,
+                    onPluginWidgetOpen = onPluginWidgetOpen,
+                    loadWidgetData = loadWidgetData,
+                    onPluginToggle = onPluginToggle,
+                    onPluginReinstall = onPluginReinstall,
+                    recentPluginIds = recentPluginIds,
+                    apkLaunchBlocks = apkLaunchBlocks,
+                    onRetryApkDiscovery = onRetryApkDiscovery,
+                    modifier = contentModifier,
+                )
             }
         }
     }
@@ -309,48 +300,49 @@ private fun HomeDrawer(
     onBackup: () -> Unit,
     onCheckUpdate: () -> Unit,
 ) {
-    ModalDrawerSheet(modifier = Modifier.fillMaxWidth(0.75f)) {
+    ModalDrawerSheet(
+        modifier = Modifier.fillMaxWidth(0.75f),
+        drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        DrawerHeader()
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = LifeHubSpacing.lg),
+            color = MaterialTheme.colorScheme.outlineVariant,
+        )
         Column(
             modifier = Modifier.padding(
-                horizontal = LifeHubSpacing.lg,
-                vertical = LifeHubSpacing.xl,
+                horizontal = LifeHubSpacing.md,
+                vertical = LifeHubSpacing.sm,
             ),
-            verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
+            verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.xxs),
         ) {
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.titleLarge,
-            )
-            Text(
-                text = stringResource(R.string.drawer_version, BuildConfig.VERSION_NAME),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        if (themeAvailable) {
+            if (themeAvailable) {
+                DrawerEntry(
+                    icon = R.drawable.ic_theme,
+                    label = stringResource(R.string.drawer_theme),
+                    onClick = onTheme,
+                )
+            }
             DrawerEntry(
-                icon = R.drawable.ic_theme,
-                label = stringResource(R.string.drawer_theme),
-                onClick = onTheme,
+                icon = R.drawable.ic_market,
+                label = stringResource(R.string.drawer_market),
+                onClick = onMarket,
+            )
+            DrawerEntry(
+                icon = R.drawable.ic_import,
+                label = stringResource(R.string.drawer_import),
+                onClick = onImport,
+            )
+            DrawerEntry(
+                icon = R.drawable.ic_notes,
+                label = stringResource(R.string.drawer_backup),
+                onClick = onBackup,
             )
         }
-        DrawerEntry(
-            icon = R.drawable.ic_market,
-            label = stringResource(R.string.drawer_market),
-            onClick = onMarket,
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = LifeHubSpacing.lg),
+            color = MaterialTheme.colorScheme.outlineVariant,
         )
-        DrawerEntry(
-            icon = R.drawable.ic_import,
-            label = stringResource(R.string.drawer_import),
-            onClick = onImport,
-        )
-        DrawerEntry(
-            icon = R.drawable.ic_notes,
-            label = stringResource(R.string.drawer_backup),
-            onClick = onBackup,
-        )
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         NavigationDrawerItem(
             label = {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -358,7 +350,11 @@ private fun HomeDrawer(
                     Text(
                         text = updateStatusText(updateState),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (updateState is AppUpdateState.Available) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                     )
                 }
             },
@@ -372,6 +368,54 @@ private fun HomeDrawer(
             onClick = onCheckUpdate,
             modifier = Modifier.padding(horizontal = LifeHubSpacing.md),
         )
+    }
+}
+
+@Composable
+private fun DrawerHeader() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        MaterialTheme.colorScheme.surfaceContainerLow,
+                    ),
+                ),
+            )
+            .padding(horizontal = LifeHubSpacing.xl, vertical = LifeHubSpacing.xxl),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.md),
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_launcher_foreground),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(30.dp),
+                    )
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Text(
+                    text = stringResource(R.string.drawer_version, BuildConfig.VERSION_NAME),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
