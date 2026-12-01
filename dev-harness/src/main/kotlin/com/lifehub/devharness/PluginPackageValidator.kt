@@ -292,6 +292,7 @@ class PluginPackageValidator(
                 is PluginNode.Input -> node.action?.let { collectAction(it, hostActions) }
                 is PluginNode.DateStrip -> node.action?.let { collectAction(it, hostActions) }
                 is PluginNode.Chips -> node.action?.let { collectAction(it, hostActions) }
+                is PluginNode.Segmented -> node.action?.let { collectAction(it, hostActions) }
                 is PluginNode.PeriodNav -> {
                     dataSources += node.sourceId
                     collectAction(node.shiftAction, hostActions)

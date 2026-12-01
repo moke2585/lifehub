@@ -340,6 +340,101 @@ object PluginPageValidator {
                         node.action?.let { validateAction(it) }
                     }
 
+                    is PluginNode.Segmented -> {
+                        if (!inputIdPattern.matches(node.id)) {
+                            report(PluginIssueCode.INVALID_INPUT, "分段选择 id 不合法：${node.id}")
+                        }
+                        if (node.options.isEmpty() || node.options.size > 4) {
+                            report(
+                                PluginIssueCode.INVALID_SCHEMA,
+                                "分段选择选项数量必须在 1..4 之间",
+                            )
+                        }
+                        val optionValues = mutableSetOf<String>()
+                        node.options.forEach { option ->
+                            if (option.label.isBlank() || option.value.isBlank()) {
+                                report(PluginIssueCode.INVALID_SCHEMA, "分段选择选项不能为空")
+                            }
+                            checkText(option.label, "分段选择选项文案", 40)
+                            checkText(option.value, "分段选择选项值", 64)
+                            if (option.value.isNotBlank() && !optionValues.add(option.value)) {
+                                report(
+                                    PluginIssueCode.INVALID_SCHEMA,
+                                    "分段选择选项值重复：${option.value}",
+                                )
+                            }
+                        }
+                        node.defaultValue?.let { defaultValue ->
+                            if (defaultValue !in optionValues) {
+                                report(
+                                    PluginIssueCode.INVALID_SCHEMA,
+                                    "分段选择默认值不在选项中：$defaultValue",
+                                )
+                            }
+                        }
+                        node.action?.let { validateAction(it) }
+                    }
+
+                    is PluginNode.DatePicker -> {
+                        if (!inputIdPattern.matches(node.id)) {
+                            report(PluginIssueCode.INVALID_INPUT, "日期选择 id 不合法：${node.id}")
+                        }
+                        checkText(
+                            node.placeholder,
+                            "日期选择占位文案",
+                            PluginSchemaLimits.MAX_BUTTON_LABEL_LENGTH,
+                        )
+                    }
+
+                    is PluginNode.IconGrid -> {
+                        if (!dataSourcePattern.matches(node.sourceId)) {
+                            report(
+                                PluginIssueCode.INVALID_DATA_SOURCE,
+                                "分类网格数据源 id 不合法：${node.sourceId}",
+                            )
+                        }
+                        if (node.columns !in 2..6) {
+                            report(PluginIssueCode.INVALID_SCHEMA, "分类网格列数必须在 2..6 之间")
+                        }
+                        if (!inputIdPattern.matches(node.selectedInputId)) {
+                            report(
+                                PluginIssueCode.INVALID_INPUT,
+                                "分类网格选中字段 id 不合法：${node.selectedInputId}",
+                            )
+                        }
+                        if (!inputIdPattern.matches(node.iconInputId)) {
+                            report(
+                                PluginIssueCode.INVALID_INPUT,
+                                "分类网格图标字段 id 不合法：${node.iconInputId}",
+                            )
+                        }
+                        if (node.maxItems < 0) {
+                            report(PluginIssueCode.INVALID_SCHEMA, "分类网格展示数量不能为负数")
+                        }
+                        if (node.collapsedRows !in 0..20) {
+                            report(PluginIssueCode.INVALID_SCHEMA, "分类网格折叠行数必须在 0..20 之间")
+                        }
+                        if (node.manageLabel.isBlank()) {
+                            report(PluginIssueCode.INVALID_SCHEMA, "分类网格管理入口文案不能为空")
+                        }
+                        checkText(
+                            node.manageLabel,
+                            "分类网格管理入口文案",
+                            PluginSchemaLimits.MAX_BUTTON_LABEL_LENGTH,
+                        )
+                        checkText(
+                            node.emptyTitle,
+                            "分类网格空态标题",
+                            PluginSchemaLimits.MAX_TEXT_LENGTH,
+                        )
+                        checkText(
+                            node.emptyMessage,
+                            "分类网格空态说明",
+                            PluginSchemaLimits.MAX_TEXT_LENGTH,
+                        )
+                        node.manageAction?.let { validateAction(it) }
+                    }
+
                     is PluginNode.Selector -> {
                         if (!inputIdPattern.matches(node.id)) {
                             report(PluginIssueCode.INVALID_INPUT, "选择器 id 不合法：${node.id}")

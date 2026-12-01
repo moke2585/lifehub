@@ -51,6 +51,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -64,12 +66,16 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -159,8 +165,10 @@ import com.lifehub.pluginapi.PluginNode
 import com.lifehub.pluginapi.PluginPageDocument
 import com.lifehub.pluginapi.PluginSelectorIcons
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -537,6 +545,33 @@ private fun RenderNode(
                 inputValues[node.id] = value
                 node.action?.let(onTrigger)
             },
+        )
+
+        is PluginNode.Segmented -> PluginSegmented(
+            node = node,
+            selected = inputValues[node.id].orEmpty(),
+            onSelect = { value ->
+                inputValues[node.id] = value
+                node.action?.let(onTrigger)
+            },
+        )
+
+        is PluginNode.DatePicker -> PluginDatePickerField(
+            node = node,
+            value = inputValues[node.id].orEmpty(),
+            onValueChange = { inputValues[node.id] = it },
+        )
+
+        is PluginNode.IconGrid -> PluginIconGrid(
+            node = node,
+            data = pageData[node.sourceId],
+            selected = inputValues[node.selectedInputId].orEmpty(),
+            onSelect = { name, icon ->
+                inputValues[node.selectedInputId] = name
+                inputValues[node.iconInputId] = icon
+            },
+            // 管理/新建等辅助入口不应被页面必填项拦住，同时要带上当前草稿。
+            onAction = onCarryTrigger,
         )
 
         is PluginNode.Selector -> PluginSelector(
@@ -986,6 +1021,169 @@ private fun PluginEmojiPicker(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun PluginIconGrid(
+    node: PluginNode.IconGrid,
+    data: PluginDataResult?,
+    selected: String,
+    onSelect: (String, String) -> Unit,
+    onAction: (PluginAction) -> Unit,
+) {
+    val columns = node.columns.coerceIn(2, 6)
+    val allItems = data?.items.orEmpty()
+    val limitedItems = if (node.maxItems > 0) allItems.take(node.maxItems) else allItems
+    val optionItems = limitedItems.filter { it.clickAction == null }
+    val actionItems = limitedItems.filter { it.clickAction != null }
+    val foldLimit = if (node.collapsedRows > 0) node.collapsedRows * columns else 0
+    val collapsible = foldLimit > 0 && limitedItems.size > foldLimit
+    // 折叠时优先保留“自定义/新建”等操作项，避免入口被收进折叠区。
+    val collapsedOptionCount = (foldLimit - actionItems.size).coerceAtLeast(0)
+    val selectedIndex = optionItems.indexOfFirst { it.title == selected }
+    // 选中项在折叠区外时默认展开，避免看不到当前分类。
+    var expanded by remember(node.sourceId, limitedItems.size, foldLimit) {
+        mutableStateOf(collapsible && selectedIndex >= collapsedOptionCount)
+    }
+    val visibleOptions = if (collapsible && !expanded) {
+        optionItems.take(collapsedOptionCount)
+    } else {
+        optionItems
+    }
+    val items = visibleOptions + actionItems
+    val emptyTitle = data?.emptyTitle?.takeIf { it.isNotBlank() } ?: node.emptyTitle
+    val emptyMessage = data?.emptyMessage?.takeIf { it.isNotBlank() } ?: node.emptyMessage
+    val manageAction = node.manageAction
+
+    Column(verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm)) {
+        if (items.isEmpty()) {
+            Text(
+                text = emptyTitle,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (emptyMessage.isNotBlank()) {
+                Text(
+                    text = emptyMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            items.chunked(columns).forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
+                ) {
+                    rowItems.forEach { item ->
+                        val action = item.clickAction
+                        IconGridCell(
+                            label = item.title,
+                            icon = item.leadingText?.takeIf { it.isNotBlank() } ?: "📦",
+                            // 带动作的条目用于新建/管理等入口，不参与选中态。
+                            selected = action == null && selected == item.title,
+                            onClick = {
+                                if (action != null) {
+                                    onAction(action)
+                                } else {
+                                    onSelect(item.title, item.leadingText.orEmpty())
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    repeat(columns - rowItems.size) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+        if (collapsible || manageAction != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (collapsible) {
+                    TextButton(onClick = { expanded = !expanded }) {
+                        Text(if (expanded) "收起" else "展开")
+                        Spacer(Modifier.size(4.dp))
+                        Icon(
+                            painter = painterResource(
+                                if (expanded) {
+                                    R.drawable.ic_arrow_up
+                                } else {
+                                    R.drawable.ic_arrow_down
+                                },
+                            ),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                } else {
+                    Spacer(Modifier.size(0.dp))
+                }
+                if (manageAction != null) {
+                    TextButton(onClick = { onAction(manageAction) }) {
+                        Text(node.manageLabel)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IconGridCell(
+    label: String,
+    icon: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val container = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant
+    }
+    val content = if (selected) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(container)
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(
+                    if (selected) {
+                        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f)
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(text = icon, fontSize = 20.sp)
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = content,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -2309,6 +2507,90 @@ private fun PluginChips(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PluginSegmented(
+    node: PluginNode.Segmented,
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        node.options.forEachIndexed { index, option ->
+            SegmentedButton(
+                selected = selected == option.value,
+                onClick = { onSelect(option.value) },
+                shape = SegmentedButtonDefaults.itemShape(index, node.options.size),
+            ) {
+                Text(
+                    text = option.label,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PluginDatePickerField(
+    node: PluginNode.DatePicker,
+    value: String,
+    onValueChange: (String) -> Unit,
+) {
+    val formatter = remember { DateTimeFormatter.ofPattern("M月d日") }
+    val date = remember(value) {
+        runCatching { LocalDate.parse(value) }.getOrNull()
+            ?: if (value.isBlank() && node.defaultToday) LocalDate.now() else null
+    }
+    var showDialog by remember { mutableStateOf(false) }
+    OutlinedButton(
+        onClick = { showDialog = true },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = date?.format(formatter) ?: node.placeholder,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+    if (showDialog) {
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = date
+                ?.atStartOfDay(ZoneOffset.UTC)
+                ?.toInstant()
+                ?.toEpochMilli(),
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDialog = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        state.selectedDateMillis?.let { millis ->
+                            onValueChange(
+                                Instant.ofEpochMilli(millis)
+                                    .atZone(ZoneOffset.UTC)
+                                    .toLocalDate()
+                                    .toString(),
+                            )
+                        }
+                        showDialog = false
+                    },
+                ) {
+                    Text("确定")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDialog = false }) {
+                    Text("取消")
+                }
+            },
+        ) {
+            DatePicker(state = state)
+        }
+    }
+}
+
 @Composable
 private fun PluginSelector(
     node: PluginNode.Selector,
@@ -2973,6 +3255,7 @@ internal fun PluginPageDocument.collectChipOptions(): Map<String, Set<String>> =
         nodes.forEach { node ->
             when (node) {
                 is PluginNode.Chips -> put(node.id, node.options.map { it.value }.toSet())
+                is PluginNode.Segmented -> put(node.id, node.options.map { it.value }.toSet())
                 is PluginNode.Selector -> put(node.id, node.options.map { it.value }.toSet())
                 is PluginNode.Rating -> put(
                     node.id,
@@ -2993,6 +3276,12 @@ private fun PluginPageDocument.collectFieldIds(): List<String> = buildList {
             when (node) {
                 is PluginNode.Input -> add(node.id)
                 is PluginNode.Chips -> add(node.id)
+                is PluginNode.Segmented -> add(node.id)
+                is PluginNode.DatePicker -> add(node.id)
+                is PluginNode.IconGrid -> {
+                    add(node.selectedInputId)
+                    add(node.iconInputId)
+                }
                 is PluginNode.Selector -> add(node.id)
                 is PluginNode.Rating -> add(node.id)
                 is PluginNode.DateStrip -> add(node.id)
@@ -3013,6 +3302,10 @@ private fun PluginPageDocument.defaultFieldValues(): Map<String, String> = build
         nodes.forEach { node ->
             when (node) {
                 is PluginNode.Chips -> node.defaultValue?.let { put(node.id, it) }
+                is PluginNode.Segmented -> node.defaultValue?.let { put(node.id, it) }
+                is PluginNode.DatePicker -> if (node.defaultToday) {
+                    put(node.id, LocalDate.now().toString())
+                }
                 is PluginNode.Selector -> node.defaultValue?.let { put(node.id, it) }
                 is PluginNode.Rating -> node.defaultValue?.let { put(node.id, it) }
                 is PluginNode.EmojiPicker -> node.defaultValue?.let { put(node.id, it) }

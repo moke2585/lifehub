@@ -483,6 +483,7 @@ private fun PluginPageDocument.dataSources(): List<String> = buildList {
                 is PluginNode.DonutChart -> if (seen.add(node.sourceId)) add(node.sourceId)
                 is PluginNode.GeoMap -> if (seen.add(node.sourceId)) add(node.sourceId)
                 is PluginNode.PeriodNav -> if (seen.add(node.sourceId)) add(node.sourceId)
+                is PluginNode.IconGrid -> if (seen.add(node.sourceId)) add(node.sourceId)
                 is PluginNode.Section -> visit(node.children)
                 is PluginNode.Row -> visit(node.children)
                 else -> Unit

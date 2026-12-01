@@ -148,6 +148,48 @@ sealed class PluginNode {
         val action: PluginAction? = null,
     ) : PluginNode()
 
+    /** 单行分段选择，使用 M3 SegmentedButton，适合 2–4 个互斥选项。 */
+    @Serializable
+    @SerialName("segmented")
+    data class Segmented(
+        val id: String,
+        val options: List<PluginChipOption>,
+        val defaultValue: String? = null,
+        val action: PluginAction? = null,
+    ) : PluginNode()
+
+    /** 日期入口，点击打开 M3 日历选择器；选中值以 ISO 日期写入 id。 */
+    @Serializable
+    @SerialName("datePicker")
+    data class DatePicker(
+        val id: String,
+        val placeholder: String = "选择日期",
+        val defaultToday: Boolean = true,
+    ) : PluginNode()
+
+    /**
+     * 数据源驱动的图标网格，适合分类选择。
+     *
+     * 点击单元格会把分类名称写入 selectedInputId、图标写入 iconInputId，
+     * 选中态由 selectedInputId 的当前值决定。
+     */
+    @Serializable
+    @SerialName("iconGrid")
+    data class IconGrid(
+        val sourceId: String,
+        val columns: Int = 5,
+        val selectedInputId: String = "category",
+        val iconInputId: String = "categoryEmoji",
+        /** 大于 0 时只展示前 N 项，其余通过管理入口查看。 */
+        val maxItems: Int = 0,
+        /** 大于 0 且超过该行数时折叠，并提供下三角展开；0 表示不折叠。 */
+        val collapsedRows: Int = 3,
+        val manageLabel: String = "管理",
+        val manageAction: PluginAction? = null,
+        val emptyTitle: String = "暂无分类",
+        val emptyMessage: String = "",
+    ) : PluginNode()
+
     /** 图标 + 下拉菜单的紧凑选择器，适合筛选、排序等少量选项。 */
     @Serializable
     @SerialName("selector")
