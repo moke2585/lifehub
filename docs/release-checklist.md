@@ -1,10 +1,10 @@
-# 发布检查表 v1.2.3
+# 发布检查表 v1.2.4
 
 ## 1. 版本与兼容性
 
 | 项 | 值 |
 |---|---|
-| 应用版本 | `1.2.3`（versionCode 7） |
+| 应用版本 | `1.2.4`（versionCode 8） |
 | 最低 Android | API 26 |
 | 目标 Android | API 36 |
 | ABI | `arm64-v8a` |
@@ -43,6 +43,15 @@
 - [x] `apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk` 通过。
 - [x] 记录 APK SHA-256：`631C39110C0F7C79955C11C4EDBD3F88F42510143993917188AB5B2688F0A481`。
 - [x] 1.1.0 权限确认：`INTERNET`、`REQUEST_INSTALL_PACKAGES` 与 AndroidX 动态接收器权限；无 `debuggable` 标记。
+
+1.2.4 发布构建（2026-12-02，记账记录菜单与双色预算条）：
+
+- [x] `:app:testDebugUnitTest`、`:plugin-api:test`、`:plugins:ledger:testDebugUnitTest` 通过；Release 构建 `lintVitalRelease` 通过。
+- [x] 签名 Release APK 生成：8,646,556 字节，versionCode 8、versionName 1.2.4、`arm64-v8a`；`apksigner verify` 通过，证书 SHA-256 指纹 `215D2A649A4175061A2D26300C9D73A4E30E1A6EAD20E7FFDE41F773DB47BCAA`。
+- [x] APK SHA-256：`98EA0E23C7DC0BF7163DE7CC51F6389B052867FB5D1DD205354D1C0BBC524B63`。
+- [x] 记账插件 v1.8.1 发布流水线通过：`ledger-apk-release.apk` 1,028,432 字节，SHA-256 `9B421BFCFDF66CF6505A0E9B8C38D0AD95C42FAB81EFB54F390D7CB17E9E7252`。
+- [x] Samsung SM-X610 安装 Release 1.2.4：抽屉显示 `LifeHub 1.2.4`；记账插件 1.8.1 三点菜单、复制/删除、取消左滑删除、红绿双色渐变预算条均正常。
+- [ ] GitHub Release v1.2.4 发布（待上传资产并核对线上哈希）。
 
 1.2.3 发布构建（2026-12-02，滑动交互修复与阈值自定义）：
 
