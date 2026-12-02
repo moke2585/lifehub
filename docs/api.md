@@ -12,6 +12,7 @@
 | 插件 SDK | `PluginApiVersion.MAJOR = 1` |
 | 页面 schema | v1 |
 | APK 协议 | v2（宿主兼容 v1/v2） |
+| 宿主设备服务协议 | v1（`PluginHostProtocol.VERSION`） |
 | 宿主版本 | `HostInfo.versionCode` / `versionName` |
 
 manifest 的 `pluginSdkVersion` 必须与宿主 SDK 主版本一致；`minHostVersion` / `maxHostVersion` 限制宿主 `versionCode`。不兼容时插件不可启用，宿主不降级。
@@ -266,6 +267,15 @@ APK 插件通过宿主导出的 `ContentProvider` 反向调用设备的摄像头
 
 - 宿主 provider 的发现 action：`com.lifehub.host.apk.PROVIDER`（`PluginHostProtocol.ACTION_PROVIDER`）。
 - 插件在自身 `<queries>` 中声明该 action，用 `PackageManager.queryIntentContentProviders` 取得实际 authority；debug 宿主的 authority 带 `.debug` 后缀，不要写死。
+
+```xml
+<queries>
+    <intent>
+        <action android:name="com.lifehub.host.apk.PROVIDER" />
+    </intent>
+</queries>
+```
+
 - 通过 `ContentResolver.call(uri, method, arg, extras)` 调用；`arg` 为 JSON 字符串。
 - 返回 Bundle：成功 `ok=true` 且 `json=<结果>`；失败 `ok=false` 且 `error=<消息>`。
 - 协议版本：`hostVersion` 返回 `version=1`（`PluginHostProtocol.VERSION`）。
@@ -292,8 +302,8 @@ APK 插件通过宿主导出的 `ContentProvider` 反向调用设备的摄像头
 
 ### 摄像头
 
-- 宿主调起系统相机，不申请 `CAMERA` 权限。
-- 插件创建回调 `PendingIntent` 时必须使用 `FLAG_MUTABLE`，否则宿主无法写入拍摄结果。
+- 宿主调起系统相机，不申请 `CAMERA` 权限；可选文件名最多 128 字符，仅用于生成 cache 文件名。
+- 插件需注册 `exported=false` 的 `BroadcastReceiver`，并用显式 Intent 创建回调 `PendingIntent`；必须使用 `FLAG_MUTABLE`，否则宿主无法写入拍摄结果。
 - 回调 extras：`resultCode`、`imageUri`（`content://`，带临时读权限）、`error`。
 - 插件应在回调中立即读取并复制图片；URI 指向宿主 cache，最长保留 7 天。
 - 用户取消或没有可用相机应用时，`resultCode != RESULT_OK`，并可能携带 `error`。

@@ -2,7 +2,7 @@
 
 本文面向在 LifeHub 中开发插件的作者。插件页面由 manifest 与页面 schema 描述，宿主使用 Compose 渲染；不执行任意 HTML、脚本或动态 dex/so。插件可以是内置声明式模块、`.lhplugin` 离线包，或独立 headless APK。
 
-当前插件 SDK 为 **v1.0.0**，页面 schema 为 **v1**，APK 插件协议为 **v2**。宿主只接受相同 SDK 主版本的插件；APK 协议宿主兼容 v1/v2。
+当前插件 SDK 为 **v1.0.0**，页面 schema 为 **v1**，APK 插件协议为 **v2**。宿主只接受相同 SDK 主版本的插件；APK 协议宿主兼容 v1/v2。宿主 1.2.2 起为 APK 插件提供摄像头、通知与日历设备服务，见 [插件 API 参考第 9 节](api.md#9-宿主设备服务apk-插件)。
 
 ## 1. 选择插件形态
 
@@ -10,7 +10,7 @@
 |---|---|---|---|
 | 内置声明式 | 宿主自带示例、极小型工具 | 宿主或插件仓库的 `assets/plugins/<pluginId>/` | 随宿主 APK |
 | `.lhplugin` | 纯声明式、需要离线分发的插件 | ZIP：manifest + pages + 资源 + `manifest.sig` | 索引 + 文件下载 |
-| APK 插件 | 需要 Kotlin、SQLite、Android API 的插件 | 独立 application 模块 + `ContentProvider` | 独立 APK Release |
+| APK 插件 | 需要 Kotlin、SQLite、Android API 或宿主设备服务的插件 | 独立 application 模块 + `ContentProvider` | 独立 APK Release |
 
 第一方业务插件（记账、任务清单、旅迹）均以 APK 插件分发，不编译进宿主 APK。纯声明式模板无法凭空产生业务数据；需要动态数据的插件应使用 APK 形态或由宿主注册数据源。
 
@@ -211,6 +211,7 @@ APK 协议 v2 支持大响应分片：单次 Binder 仍为 512 KiB，超过时 p
 - [ ] 备份/恢复、禁用/卸载/重装路径验证通过。
 - [ ] 不记录数据正文、金额、任务内容或备份口令。
 - [ ] APK 插件验证 `versionCode` 单调、签名连续、分片响应校验通过。
+- [ ] 使用宿主设备服务时，验证能力授权、系统权限拒绝与摄像头回调路径。
 
 ## 14. 插件上架与索引
 

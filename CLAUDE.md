@@ -8,7 +8,7 @@ LifeHub 是一个 Android 插件化生活聚合宿主（Kotlin + Jetpack Compose
 
 - 包名：Release `com.lifehub.app`，Debug `com.lifehub.app.debug`
 - minSdk 26，targetSdk/compileSdk 36；Release 仅 `arm64-v8a`
-- 插件 SDK v1，页面 schema v1，APK 协议 v2（兼容 v1）
+- 插件 SDK v1，页面 schema v1，APK 协议 v2（兼容 v1），宿主设备服务协议 v1
 
 ## 仓库拓扑
 
@@ -39,7 +39,7 @@ $env:JAVA_HOME="C:\path\to\jdk-17"
 | 模块 | 作用 |
 |---|---|
 | `:app` | 宿主 UI、注册表、市场、备份、页面渲染 |
-| `:plugin-api` | 插件契约、页面/数据模型、APK 协议、分片、备份快照 |
+| `:plugin-api` | 插件契约、页面/数据模型、APK 协议、宿主设备服务协议、分片、备份快照 |
 | `:plugin-runtime` | `PluginModule`、存储工具、ZIP 读取/验签、`ApkTransferStore` |
 | `:plugin-testing` | 测试内存存储 |
 | `:dev-harness` | 插件包校验与生命周期模拟 |
@@ -54,6 +54,9 @@ $env:JAVA_HOME="C:\path\to\jdk-17"
 | `.../plugin/PluginActionDispatcher.kt` | action 授权与分发；APK 优先走 provider |
 | `.../plugin/PluginDataDispatcher.kt` | data 授权、分发与限额校验 |
 | `.../plugin/apk/ApkPluginPackageSource.kt` | APK 发现、provider 调用、分片合并、备份 |
+| `.../host/HostApiProvider.kt` | 宿主设备服务 provider：摄像头、通知、日历 |
+| `.../host/HostCameraActivity.kt` | 系统相机中转与结果回传 |
+| `plugin-api/.../PluginHostProtocol.kt` | 宿主设备服务协议 v1 常量与请求模型 |
 | `.../plugin/apk/LedgerApkMigration.kt` | 记账旧库迁移 |
 | `.../plugin/apk/TravelApkMigration.kt` | 旅迹旧库迁移 |
 | `.../plugin/apk/TravelLegacyMigration.kt` | 旅迹 v1/v2 → v3 数据迁移 |
@@ -78,6 +81,13 @@ $env:JAVA_HOME="C:\path\to\jdk-17"
 - 宿主 `isCompatible(1..2)`；memo/ledger 返回 v1，travel 返回 v2。
 - `PluginActionDispatcher`/`PluginDataDispatcher` 对 `EXTERNAL_APK` **优先走 provider**，不能回落到同 ID 内置 handler。
 - 未安装插件不再保留首页占位；`ApkPluginPackageSource.placeholders()` 返回空。
+
+### 宿主设备服务
+
+- 插件通过发现 action `com.lifehub.host.apk.PROVIDER` 找到 `HostApiProvider`，调用 `notify`、`insertCalendarEvent`、`capturePhoto`。
+- 宿主按 `callingPackage` 反查已发现的 APK 插件，再经能力代理校验 `notification.send`、`calendar.write`、`device.camera`。
+- 摄像头由 `HostCameraActivity` 调起系统相机，通过插件传入的 mutable `PendingIntent` 回传 cache 图片 URI；宿主不申请 `CAMERA`。
+- 通知与日历分别依赖 `POST_NOTIFICATIONS`、`READ_CALENDAR`/`WRITE_CALENDAR`，启用插件确认能力后请求。
 
 ### 迁移
 
@@ -118,6 +128,7 @@ $env:JAVA_HOME="C:\path\to\jdk-17"
 ## 常见陷阱
 
 - 同 `pluginId` 同时存在内置与 APK 会冲突；当前业务插件只走 APK。
+- 宿主设备服务 provider 只接受已发现插件的包名；插件在宿主注册表加载前调用会被拒绝。
 - `settings.gradle.kts` 必须能找到四个同级仓库；缺失会导致配置失败。
 - 本机 Gradle daemon 可能 OOM；使用 `-Dorg.gradle.jvmargs=-Xmx1024m` 或 `--no-daemon --max-workers=1`。
 - Debug/Release 签名不同；切换插件安装前先卸载旧包。

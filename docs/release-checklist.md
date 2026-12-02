@@ -1,10 +1,10 @@
-# 发布检查表 v1.1.0
+# 发布检查表 v1.2.2
 
 ## 1. 版本与兼容性
 
 | 项 | 值 |
 |---|---|
-| 应用版本 | `1.1.0`（versionCode 2） |
+| 应用版本 | `1.2.2`（versionCode 6） |
 | 最低 Android | API 26 |
 | 目标 Android | API 36 |
 | ABI | `arm64-v8a` |
@@ -26,7 +26,7 @@
 
 - [x] 全部单元测试通过（2026-11-24：app 119、ledger 35、memo 27、travel 12、plugin-api 49、plugin-runtime 30、dev-harness 10，合计 282）。
 - [x] `:dev-harness:validatePlugins` 输出 `packages=5 ok=5 errors=0 warnings=0`。
-- [x] lint 0 errors（当前存在 4 个既有 warnings，发布前确认没有新增）。
+- [x] lint 0 errors（存在既有 warnings，发布前确认没有新增错误；以 `app/build/reports/lint-results-debug.xml` 为准）。
 - [x] Debug APK 可生成。
 
 发布构建：
@@ -43,6 +43,15 @@
 - [x] `apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk` 通过。
 - [x] 记录 APK SHA-256：`631C39110C0F7C79955C11C4EDBD3F88F42510143993917188AB5B2688F0A481`。
 - [x] 1.1.0 权限确认：`INTERNET`、`REQUEST_INSTALL_PACKAGES` 与 AndroidX 动态接收器权限；无 `debuggable` 标记。
+
+1.2.2 发布构建（2026-12-02，宿主设备服务与平板抽屉修复）：
+
+- [x] `:app:testDebugUnitTest`、`:plugin-api:test` 通过；`:app:lintDebug` 0 errors。
+- [x] 签名 Release APK 生成：8,630,172 字节，versionCode 6、versionName 1.2.2、`arm64-v8a`；`apksigner verify` 通过。
+- [x] APK SHA-256：`06170EDEF1EE705DAECB25FB30E236EB38B9CE77AA013F8217BA61D09D2A2223`。
+- [x] 新增权限 `POST_NOTIFICATIONS`、`READ_CALENDAR`、`WRITE_CALENDAR`；未申请 `CAMERA`。
+- [x] Samsung SM-X610 安装并完成启动、抽屉覆盖、`com.lifehub.app.hostapi` 注册与非法调用方拒绝验证。
+- [x] GitHub Release v1.2.2 已发布：`app-release.apk`、`app-release.sha256`、`build-info.txt`；线上 APK SHA-256 与本地一致。
 
 本地未签名验证构建（2026-11-22，分类折叠与新建类型、任务图标折叠与滑动阈值）：
 
@@ -83,7 +92,7 @@
 
 ## 4. 隐私与安全核查
 
-- [x] 1.1.0 仅新增 `INTERNET` 与 `REQUEST_INSTALL_PACKAGES`，用途与访问域名见 [隐私说明](privacy.md#6-网络与第三方)；未集成广告、统计、推送或账号 SDK。
+- [x] 1.1.0 仅新增 `INTERNET` 与 `REQUEST_INSTALL_PACKAGES`，用途与访问域名见 [隐私说明](privacy.md#6-权限网络与第三方)；未集成广告、统计、推送或账号 SDK。
 - [x] 1.2.2 权限确认：新增 `POST_NOTIFICATIONS`、`READ_CALENDAR`、`WRITE_CALENDAR`，仅在插件声明对应能力并经用户确认启用后使用；摄像头通过系统相机 Intent，不申请 `CAMERA`。
 - [x] `allowBackup=false`，`dataExtractionRules` 排除 root/file/database/sharedpref/external。
 - [x] 发布包不包含调试入口、开发签名或 `android:debuggable="true"`（签名 release 包 `aapt2 dump badging` 无 debuggable 输出）。
@@ -95,7 +104,7 @@
 
 ## 5. 真机回归记录
 
-执行日期：2026-11-12（首轮）/ 2026-11-13（任务清单新功能）/ 2026-11-13（平板横屏交互迭代）/ 2026-11-14（第一至第八批交互优化）/ 2026-11-14（设计系统第 0–5 批）/ 2026-11-15（旅迹插件）/ 2026-11-16（五星地区评分）/ 2026-11-17（旅迹评分榜、地图缩放与镇街地图）/ 2026-11-17（页面转场动效）/ 2026-11-17（旅迹地区搜索与高清导出）/ 2026-11-20（任务清单搜索与筛选排序整合、旅迹省市缩放）/ 2026-11-20（记账借还台账、自定义分类与任务图标扩充）/ 2026-11-22（分类折叠与新建类型、任务图标折叠与滑动阈值）/ 2026-11-22（Material 3 Expressive 视觉重构）
+执行日期：2026-11-12（首轮）/ 2026-11-13（任务清单新功能）/ 2026-11-13（平板横屏交互迭代）/ 2026-11-14（第一至第八批交互优化）/ 2026-11-14（设计系统第 0–5 批）/ 2026-11-15（旅迹插件）/ 2026-11-16（五星地区评分）/ 2026-11-17（旅迹评分榜、地图缩放与镇街地图）/ 2026-11-17（页面转场动效）/ 2026-11-17（旅迹地区搜索与高清导出）/ 2026-11-20（任务清单搜索与筛选排序整合、旅迹省市缩放）/ 2026-11-20（记账借还台账、自定义分类与任务图标扩充）/ 2026-11-22（分类折叠与新建类型、任务图标折叠与滑动阈值）/ 2026-11-22（Material 3 Expressive 视觉重构）/ 2026-12-02（宿主设备服务接口与平板抽屉修复）
 
 设备：vivo V2338A，Android 16（API 36），1260×2800，560dpi；三星 SM-X610 平板，Android 16（API 36），1600×2560（横屏），340dpi
 
@@ -225,7 +234,7 @@
 
 ## 6. 已知限制
 
-- 首版只支持随 APK 内置的第一方插件，不开放远程插件市场。
+- 插件市场只支持签名索引中的插件；索引未同步时使用缓存或内置快照，不影响已安装插件。
 - 插件级 detached signature 尚未启用；APK v2+ 签名是当前信任锚。
 - 安全模式以“仅加载 APK_SIGNED 内置包 + 自动停用故障插件”实现。
 - `dev-harness` 是 CLI 校验与生命周期模拟工具，不渲染 Compose 页面。
@@ -242,7 +251,10 @@
 - 香港、澳门面积极小，全国地图上不显示省名标签，仍可直接点选。
 - `dev-harness` 插件包大小上限已调整为 10MB，以容纳旅迹的离线省市县边界资产与地区搜索索引；页面与 manifest 仍受独立小限额约束。
 - 内置“示例插件”仍随包发布，正式对外发布前可考虑移除或明确标记为示例。
-- 当前 lint 有 4 个既有 warnings，发布前确认没有新增。
+- 当前 lint 存在既有 warnings，发布前确认没有新增错误。
+- 宿主设备服务的通知、日历与拍摄端到端调用待首个接入插件后回归；当前已验证 provider 注册、能力校验与非法调用拒绝。
+- 宿主设备服务只对 APK 插件开放；通知需要系统通知权限，日历写入需要日历读写权限，摄像头依赖系统相机应用。
+- 宿主设备服务 provider 当前按调用方包名校验，尚未启用签名级权限与证书固定。
 
 ## 7. 回滚与热修复
 

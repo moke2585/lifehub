@@ -12,7 +12,8 @@
 ## 宿主能力
 
 - 插件注册表：发现、启用、停用、卸载、重装、版本与 SDK 兼容检查
-- 能力代理：`ui.action`、`storage.private` 等能力在每次 action/data 调用前校验声明、授权与插件状态
+- 能力代理：`ui.action`、`storage.private`、`device.camera`、`notification.send`、`calendar.write` 在每次调用前校验声明、授权与插件状态
+- 设备服务：APK 插件可通过宿主调起系统相机、发送通知与写入日历，权限与数据由宿主统一管理
 - 声明式渲染：标题、列表、表单、指标卡、柱状图、环图、行政区划地图、周期导航与空/错误态
 - 存储隔离：每个插件独立 SQLite 数据库，集合/记录/载荷限额，无 SQL 透传
 - 加密备份：口令加密、插件数据快照、旧备份迁移与失败回滚
@@ -61,7 +62,7 @@ $env:JAVA_HOME="C:\path\to\jdk-17"
 | 模块 | 作用 |
 |---|---|
 | `:app` | 宿主：Compose 主题、插件注册表、列表/详情/页面路由、市场、备份、错误页 |
-| `:plugin-api` | 插件 SDK 契约：manifest、描述符、action、页面数据、APK 协议、分片传输、备份快照 |
+| `:plugin-api` | 插件 SDK 契约：manifest、描述符、action、页面数据、APK 协议、宿主设备服务协议、分片传输、备份快照 |
 | `:plugin-runtime` | `PluginModule` 契约、存储工具、`.lhplugin` 读取与验签、APK 分片存储 |
 | `:plugin-testing` | 插件单元测试使用的内存存储 |
 | `:dev-harness` | 插件包校验与生命周期模拟工具 |
@@ -82,9 +83,18 @@ $env:JAVA_HOME="C:\path\to\jdk-17"
 - 协议版本为 2，宿主兼容 v1/v2 插件；v1 插件不参与分片。
 - 大页面、备份导出与高清图片导出都通过同一分片通道，不需要额外文件权限。
 
+### 宿主设备服务
+
+APK 插件可通过宿主导出的 provider 调用摄像头、通知与日历：
+
+- 调用方必须是已发现、已启用且已授权对应能力的插件；宿主按调用方包名与能力代理校验。
+- 摄像头使用系统相机与临时 content URI 回传图片，不申请 `CAMERA` 权限。
+- 通知使用宿主统一渠道；日历事件写入用户可写的本地日历账户。
+- 协议、方法、请求模型与限制见 [插件 API 第 9 节](docs/api.md#9-宿主设备服务apk-插件)。
+
 ### 能力与生命周期
 
-插件启用前展示 manifest 声明的能力与用途，用户确认后才授予。禁用、卸载或自动隔离会撤销授权；新增能力必须重新征得同意。连续异常会停用插件并撤销能力，不删除数据。
+插件启用前展示 manifest 声明的能力与用途，用户确认后才授予。禁用、卸载或自动隔离会撤销授权；新增能力必须重新征得同意。连续异常会停用插件并撤销能力，不删除数据。设备服务能力还会在确认后请求对应的 Android 运行时权限。
 
 ## 数据与备份
 
@@ -143,11 +153,11 @@ CI：宿主 `.github/workflows/release.yml` 负责宿主 APK；插件仓库各�
 | 文档 | 内容 |
 |---|---|
 | [docs/plugin-development.md](docs/plugin-development.md) | 插件开发指南：形态、结构、动作、数据、测试与发布 |
-| [docs/api.md](docs/api.md) | 插件 API：manifest、action、页面数据、存储、APK 协议、限额 |
+| [docs/api.md](docs/api.md) | 插件 API：manifest、action、页面数据、存储、APK 协议、宿主设备服务、限额 |
 | [docs/plugin-schema-v1.md](docs/plugin-schema-v1.md) | 页面 schema v1 |
 | [docs/home-widget-schema-v1.md](docs/home-widget-schema-v1.md) | 主页小组件 schema v1 |
 | [docs/lhplugin-v1.md](docs/lhplugin-v1.md) | `.lhplugin` v1 规范 |
-| [docs/apk-plugin-v1.md](docs/apk-plugin-v1.md) | APK 插件契约与分片传输 |
+| [docs/apk-plugin-v1.md](docs/apk-plugin-v1.md) | APK 插件契约、分片传输与宿主设备服务 |
 | [docs/backup-format.md](docs/backup-format.md) | 备份档案格式 v1 |
 | [docs/plugin-index-v1.md](docs/plugin-index-v1.md) | 插件索引、签名与缓存规则 |
 | [docs/privacy.md](docs/privacy.md) | 隐私、数据与能力说明 |
@@ -163,7 +173,8 @@ CI：宿主 `.github/workflows/release.yml` 负责宿主 APK；插件仓库各�
 - 插件市场仅访问签名索引与 GitHub Release 下载地址；断网时回退缓存/内置快照。
 - APK 插件单次 Binder 载荷为 512 KiB；协议 v2 分片传输上限 32 MiB。
 - APK 插件卸载后入口不保留；插件数据库由系统删除，旧数据需通过插件迁移或备份恢复。
-- APK provider 当前按调用方包名校验，尚未启用签名级权限与证书固定。
+- APK provider 与宿主设备服务 provider 当前按调用方包名校验，尚未启用签名级权限与证书固定。
+- 设备服务的通知需要系统通知权限，日历写入需要日历读写权限；用户拒绝后对应调用会返回错误。摄像头依赖设备上的系统相机应用。
 - Debug 包名为 `com.lifehub.app.debug`，Release 为 `com.lifehub.app`，可并存安装。
 
 ## 设计参考与素材授权
