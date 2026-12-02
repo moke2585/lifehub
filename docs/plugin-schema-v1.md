@@ -94,14 +94,14 @@
 
 - 每次请求经过能力代理：需要 `ui.action` 与 `storage.private` 授权。
 - 数据源只能访问该插件的私有存储。
-- 返回条目上限 200，每项最多 3 个动作，文本上限 500 字符；指标最多 5 个，`ratio` 必须在 0..1。
+- 返回条目上限 200，每项最多 3 个动作，文本上限 500 字符；指标最多 5 个，`ratio` 与 `consumedRatio` 必须在 0..1。
 - 条目动作同样是 `host` 或 `navigate`，可以携带记录 ID 等参数；编辑、删除、置顶都由返回的动作驱动。
 - 条目可选 `leadingText`（分类图标/表情）、`groupTitle`/`groupTotal`（日期分组）与 `tone`（`positive`/`negative`/`neutral`，宿主用主题色渲染金额）。同一日期的条目在宿主中合并为一张卡片，首个带 `navigate` 的动作作为整行点击行为。
 - 条目可选 `completed`（宿主置灰并排在列表底部）、`clickAction`（覆盖整行点击行为）以及 `swipeRightAction`/`swipeLeftAction`（右滑/左滑动作）。动作声明 `confirm` 时，宿主在执行前弹出确认框；未声明时直接执行，可逆操作应通过 `Refresh` 的撤销能力回退。
 - 滑动动作可选 `swipePositionalThreshold`（0..1，行宽比例）与 `swipeVelocityThreshold`（dp/s）覆盖默认触发阈值；未填写时使用宿主默认 0.6 与 500dp/s。位置阈值夹取到 0.05..0.95，速度阈值夹取到 0..5000dp/s。
 - 条目可选 `titleMaxLines`、`subtitleMaxLines`（副标题可含换行）、`footer`（副标题下方的弱化小字，例如紧急程度）与 `roomy`（独立宽松卡片，展示完整标题和多行信息）。`leadingText` 可放 Emoji 图标；`leadingAction` 可让该图标独立可点击（例如日常任务提升倍率），不占用整行点击，也不计入每条的 3 个动作上限。
 - 条目可选 `actionsInMenu`：为 `true` 时把全部动作收进行尾三点菜单，行内不再平铺按钮，为标题和副标题留出更多空间；整行点击与左右滑动不受影响。
-- 指标可选 `tone`，宿主据此给进度条着色（收入绿、支出红）。
+- 指标可选 `tone`，宿主据此给数值与单色进度条着色（收入绿、支出红）。指标可选 `consumedRatio`（0..1 的已消耗比例）：非 null 时宿主改为绘制双色进度条，左侧红色表示已消耗、右侧绿色表示剩余，交界处带短渐变过渡，此时忽略 `ratio`；用于预算等“越用越少”的场景。
 - 数据源还可返回 `periodLabel`（周期导航显示当前范围）、`bars`（柱状图：标签、展示值、0..1 比例）、`segments`（环图分类：标签、展示值、0..1 比例，最多 8 个）与 `chartTotal`（环图中心总额）。
 - `barChart` 可选 `action`：用户点选柱子后可点击“查看明细”，宿主以 `barLabel`、`barValue`、`barIndex` 作为附加参数触发动作；未提供时只展示金额。
 - `metrics`、`barChart`、`donutChart`、`recordList`、`geoMap`、`periodNav` 与 `iconGrid` 可以使用同一个 `sourceId`，宿主只加载一次；第一个指标作为摘要卡的大号结余，其余显示为支出/收入两列并带比例条。

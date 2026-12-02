@@ -166,6 +166,11 @@ data class PluginMetric(
     val value: String,
     /** 0..1 的比例，用于可视化进度条；null 表示不显示比例。 */
     val ratio: Float? = null,
+    /**
+     * 0..1 的已消耗比例；非 null 时宿主绘制双色进度条：
+     * 左侧红色表示已消耗，右侧绿色表示剩余，此时忽略 [ratio]。
+     */
+    val consumedRatio: Float? = null,
     /** 语义色调，宿主据此给指标着色（例如收入绿、支出红）。 */
     val tone: PluginDataTone = PluginDataTone.NEUTRAL,
 )

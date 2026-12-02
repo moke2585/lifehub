@@ -115,6 +115,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -846,7 +847,52 @@ private fun MetricTile(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            metric.ratio?.let { ratio ->
+            metric.consumedRatio?.let { consumed ->
+                // 双色进度条：左侧红色为已消耗，右侧绿色为剩余，交界处用短渐变过渡。
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape),
+                ) {
+                    val fraction = consumed.coerceIn(0f, 1f)
+                    val red = LocalLifeHubSemanticColors.current.negative
+                    val green = LocalLifeHubSemanticColors.current.positive
+                    // 交界处每侧最多 4dp 的渐变带；进度贴近两端时自动收窄。
+                    val halfBand = if (maxWidth > 0.dp) {
+                        (4.dp / maxWidth).coerceIn(0f, 0.5f)
+                    } else {
+                        0f
+                    }
+                    val start = (fraction - halfBand).coerceIn(0f, 1f)
+                    val end = (fraction + halfBand).coerceIn(0f, 1f)
+                    val brush = when {
+                        fraction <= 0f -> SolidColor(green)
+                        fraction >= 1f -> SolidColor(red)
+                        start <= 0f -> Brush.horizontalGradient(
+                            0f to red,
+                            end to green,
+                            1f to green,
+                        )
+                        end >= 1f -> Brush.horizontalGradient(
+                            0f to red,
+                            start to red,
+                            1f to green,
+                        )
+                        else -> Brush.horizontalGradient(
+                            0f to red,
+                            start to red,
+                            end to green,
+                            1f to green,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(brush),
+                    )
+                }
+            } ?: metric.ratio?.let { ratio ->
                 LinearProgressIndicator(
                     progress = { ratio.coerceIn(0f, 1f) },
                     modifier = Modifier

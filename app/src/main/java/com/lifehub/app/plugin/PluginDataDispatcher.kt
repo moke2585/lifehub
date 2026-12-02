@@ -132,6 +132,10 @@ class PluginDataDispatcher(
             require(metric.value.length <= PluginDataLimits.MAX_TEXT_LENGTH) { "数据源指标值过长" }
             val ratio = metric.ratio
             require(ratio == null || ratio in 0f..1f) { "数据源指标比例必须在 0..1" }
+            val consumedRatio = metric.consumedRatio
+            require(consumedRatio == null || consumedRatio in 0f..1f) {
+                "数据源指标已用比例必须在 0..1"
+            }
         }
         result.items.forEach { item ->
             require(item.id.isNotBlank()) { "数据源条目缺少 id" }

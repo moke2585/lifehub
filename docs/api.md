@@ -133,7 +133,9 @@ fun interface PluginPageDataHandler {
 
 ### `PluginDataItem`
 
-`id`、`title`、`subtitle`、`trailing`、`leadingText`、`groupTitle`、`groupTotal`、`tone`、`clickAction`、`swipeLeftAction`、`actions: List<PluginDataAction>`。
+`id`、`title`、`subtitle`、`trailing`、`leadingText`、`groupTitle`、`groupTotal`、`tone`、`clickAction`、`swipeRightAction`、`swipeLeftAction`、`actions: List<PluginDataAction>`、`actionsInMenu`。
+
+`PluginMetric` 字段为 `label`、`value`、`ratio`、`consumedRatio` 与 `tone`。`consumedRatio` 非 null 时宿主绘制双色进度条：左侧红色为已消耗比例，右侧绿色为剩余比例，交界处带短渐变过渡，并忽略 `ratio`。
 
 `PluginDataAction` 可选 `swipePositionalThreshold`（0..1 行宽比例）与 `swipeVelocityThreshold`（dp/s），仅对 `swipeRightAction` / `swipeLeftAction` 生效；未填写时使用宿主默认 `PluginSwipeDefaults.POSITIONAL_THRESHOLD`（0.6）与 `VELOCITY_THRESHOLD_DP`（500）。位置阈值会夹取到 0.05..0.95，速度阈值会夹取到 0..5000 dp/s。
 
