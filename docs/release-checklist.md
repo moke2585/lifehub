@@ -1,10 +1,10 @@
-# 发布检查表 v1.2.2
+# 发布检查表 v1.2.3
 
 ## 1. 版本与兼容性
 
 | 项 | 值 |
 |---|---|
-| 应用版本 | `1.2.2`（versionCode 6） |
+| 应用版本 | `1.2.3`（versionCode 7） |
 | 最低 Android | API 26 |
 | 目标 Android | API 36 |
 | ABI | `arm64-v8a` |
@@ -43,6 +43,15 @@
 - [x] `apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk` 通过。
 - [x] 记录 APK SHA-256：`631C39110C0F7C79955C11C4EDBD3F88F42510143993917188AB5B2688F0A481`。
 - [x] 1.1.0 权限确认：`INTERNET`、`REQUEST_INSTALL_PACKAGES` 与 AndroidX 动态接收器权限；无 `debuggable` 标记。
+
+1.2.3 发布构建（2026-12-02，滑动交互修复与阈值自定义）：
+
+- [x] `:plugin-api:test`、`:app:testDebugUnitTest` 通过；`:app:lintDebug` 0 errors。
+- [x] 签名 Release APK 生成：8,646,556 字节，versionCode 7、versionName 1.2.3、`arm64-v8a`；`apksigner verify` 通过，证书 SHA-256 指纹 `215D2A649A4175061A2D26300C9D73A4E30E1A6EAD20E7FFDE41F773DB47BCAA`。
+- [x] APK SHA-256：`2F7DD4FEF0AF46BD40640944A481DC824B4C956F47E6E08FFC70BA618C587E6C`。
+- [x] Debug 包在 Samsung SM-X610 验证：轻微滑动回位无深色闪烁；快速小幅滑动不触发；65% 慢速拖动触发完成。
+- [ ] Release APK 真机安装与抽屉版本号复验（设备重连后补验）。
+- [ ] GitHub Release v1.2.3 发布（待上传资产并核对线上哈希）。
 
 1.2.2 发布构建（2026-12-02，宿主设备服务与平板抽屉修复）：
 
