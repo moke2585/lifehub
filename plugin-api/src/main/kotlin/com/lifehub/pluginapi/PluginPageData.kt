@@ -111,7 +111,24 @@ data class PluginDataAction(
     val label: String,
     val action: PluginAction,
     val emphasis: PluginButtonEmphasis = PluginButtonEmphasis.SECONDARY,
+    /** 仅滑动动作使用：位置阈值（行宽比例 0..1）；null 使用宿主默认值。 */
+    val swipePositionalThreshold: Float? = null,
+    /** 仅滑动动作使用：速度阈值（dp/s）；null 使用宿主默认值。 */
+    val swipeVelocityThreshold: Float? = null,
 )
+
+/** 宿主滑动动作的默认触发阈值；插件未填写时使用。 */
+object PluginSwipeDefaults {
+    /** 位置阈值：行宽比例。 */
+    const val POSITIONAL_THRESHOLD: Float = 0.6f
+
+    /** 速度阈值：dp/s。 */
+    const val VELOCITY_THRESHOLD_DP: Float = 500f
+
+    const val MIN_POSITIONAL_THRESHOLD: Float = 0.05f
+    const val MAX_POSITIONAL_THRESHOLD: Float = 0.95f
+    const val MAX_VELOCITY_THRESHOLD_DP: Float = 5000f
+}
 
 @Serializable
 data class PluginDataResult(

@@ -100,6 +100,7 @@ com.example.myplugin/
 - 数据只能来自该插件的私有存储或包内只读资产。
 - 单个数据源最多返回 200 条记录、31 个柱状图条目、8 个环图分类、5 个指标、500 个地图区域与 40000 个地图坐标点。
 - 记录可带 `groupTitle`、`groupTotal`、`leadingText` 与 `tone`；同日记录会合并为卡片。
+- 记录左右滑动的动作可通过 `swipeRightAction`/`swipeLeftAction` 的 `swipePositionalThreshold`（0..1 行宽比例）与 `swipeVelocityThreshold`（dp/s）覆盖默认阈值；未填写时使用宿主默认 0.6 与 500dp/s。
 - 数据源可通过 `PluginPageDataContext.assetReader(path)` 读取包内资产，例如 `data/china.json`；宿主拒绝绝对路径与 `..`，不提供网络访问。
 - 提升 `manifest.dataSchemaVersion` 时必须提供 `PluginDataMigration`；迁移在事务中执行，失败会隔离插件而不是清空数据。
 

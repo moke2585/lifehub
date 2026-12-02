@@ -1,6 +1,10 @@
 package com.lifehub.app.render
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -8,6 +12,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.AnchoredDraggableState
+import androidx.compose.foundation.gestures.DraggableAnchors
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.TargetedFlingBehavior
+import androidx.compose.foundation.gestures.anchoredDraggable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -29,6 +39,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -71,12 +82,9 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -112,9 +120,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -132,8 +143,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp as lerpFloat
 import com.lifehub.app.R
 import com.lifehub.app.ui.theme.LifeHubElevation
 import com.lifehub.app.ui.theme.LifeHubExpressiveShapes
@@ -164,6 +178,7 @@ import com.lifehub.pluginapi.PluginMetric
 import com.lifehub.pluginapi.PluginNode
 import com.lifehub.pluginapi.PluginPageDocument
 import com.lifehub.pluginapi.PluginSelectorIcons
+import com.lifehub.pluginapi.PluginSwipeDefaults
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -2826,7 +2841,101 @@ private fun PluginRecordListView(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** 滑动行的锚点，Settled 始终存在。 */
+private enum class SwipeAnchor { Settled, StartToEnd, EndToStart }
+
+private data class SwipeVisual(
+    val direction: SwipeAnchor,
+    val progress: Float,
+)
+
+private data class SwipeThresholds(
+    val positional: Float,
+    val velocityPx: Float,
+)
+
+/** 插件未填写或填写非法值时回退到宿主默认值。 */
+private fun Float?.sanitizedSwipePositionalThreshold(): Float =
+    this?.takeIf { it.isFinite() }
+        ?.coerceIn(
+            PluginSwipeDefaults.MIN_POSITIONAL_THRESHOLD,
+            PluginSwipeDefaults.MAX_POSITIONAL_THRESHOLD,
+        )
+        ?: PluginSwipeDefaults.POSITIONAL_THRESHOLD
+
+private fun Float?.sanitizedSwipeVelocityThreshold(): Float =
+    this?.takeIf { it.isFinite() }
+        ?.coerceIn(0f, PluginSwipeDefaults.MAX_VELOCITY_THRESHOLD_DP)
+        ?: PluginSwipeDefaults.VELOCITY_THRESHOLD_DP
+
+/**
+ * 释放后的统一回弹：未过阈值回原位，过阈值先触发动作再回原位。
+ * 阈值可由插件按滑动动作自定义；未填写时使用宿主默认 60% 与 500dp/s。
+ */
+private class SwipeActionFlingBehavior(
+    private val state: AnchoredDraggableState<SwipeAnchor>,
+    private val thresholdsFor: (SwipeAnchor) -> SwipeThresholds,
+    private val onAction: (SwipeAnchor) -> Unit,
+) : TargetedFlingBehavior {
+
+    // 无过冲的弹簧：避免回弹越过 0 时短暂亮起反方向动作色。
+    private val settleSpec = spring<Float>(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMediumLow,
+    )
+
+    override suspend fun ScrollScope.performFling(
+        initialVelocity: Float,
+        onRemainingDistanceUpdated: (Float) -> Unit,
+    ): Float {
+        val offset = state.offset
+        if (offset.isNaN()) return initialVelocity
+        val startPosition = state.anchors.positionOf(SwipeAnchor.StartToEnd)
+        val endPosition = state.anchors.positionOf(SwipeAnchor.EndToStart)
+        val direction = when {
+            offset == 0f -> SwipeAnchor.Settled
+            !startPosition.isNaN() && offset * startPosition > 0f -> SwipeAnchor.StartToEnd
+            !endPosition.isNaN() && offset * endPosition > 0f -> SwipeAnchor.EndToStart
+            else -> SwipeAnchor.Settled
+        }
+        val targetDistance = when (direction) {
+            SwipeAnchor.StartToEnd -> abs(startPosition)
+            SwipeAnchor.EndToStart -> abs(endPosition)
+            SwipeAnchor.Settled -> 0f
+        }
+        val thresholds = thresholdsFor(direction)
+        val passedPosition = targetDistance > 0f &&
+            abs(offset) >= targetDistance * thresholds.positional
+        val velocityMatchesDirection = offset != 0f && initialVelocity * offset > 0f
+        val passedVelocity = velocityMatchesDirection &&
+            abs(initialVelocity) >= thresholds.velocityPx
+        // 已越过位置阈值后又向反方向快速甩回时，应取消本次动作。
+        val reversedVelocity = offset != 0f && initialVelocity * offset < 0f &&
+            abs(initialVelocity) >= thresholds.velocityPx
+        val target = if (!reversedVelocity &&
+            direction != SwipeAnchor.Settled &&
+            (passedPosition || passedVelocity)
+        ) {
+            direction
+        } else {
+            SwipeAnchor.Settled
+        }
+        if (target != SwipeAnchor.Settled) onAction(target)
+        // 这里已经在 Modifier.anchoredDraggable 的 anchoredDrag 作用域内，
+        // 不能再调用 state.animateTo（会嵌套等待同一个 MutatorMutex 而卡住），
+        // 直接用当前 ScrollScope 做 spring 归位。
+        animate(
+            initialValue = offset,
+            targetValue = 0f,
+            animationSpec = settleSpec,
+        ) { value, _ ->
+            scrollBy(value - state.requireOffset())
+        }
+        onRemainingDistanceUpdated(0f)
+        return 0f
+    }
+}
+
 @Composable
 private fun RecordRow(
     item: PluginDataItem,
@@ -2842,19 +2951,79 @@ private fun RecordRow(
     // 列表刷新后同一行可能换成另一条记录，动作必须跟随当前 item，避免误删已删除的记录。
     val currentSwipeRight by rememberUpdatedState(swipeRight)
     val currentSwipeLeft by rememberUpdatedState(swipeLeft)
-    val swipeState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            val pending = when (value) {
-                SwipeToDismissBoxValue.StartToEnd -> currentSwipeRight
-                SwipeToDismissBoxValue.EndToStart -> currentSwipeLeft
-                SwipeToDismissBoxValue.Settled -> null
+    val currentOnTrigger by rememberUpdatedState(onTrigger)
+    val density = LocalDensity.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    var rowWidthPx by remember { mutableIntStateOf(0) }
+    val swipeState = remember { AnchoredDraggableState(SwipeAnchor.Settled) }
+    val anchors = remember(rowWidthPx, isRtl, swipeRight != null, swipeLeft != null) {
+        DraggableAnchors {
+            val width = rowWidthPx.toFloat()
+            SwipeAnchor.Settled at 0f
+            if (swipeRight != null) {
+                SwipeAnchor.StartToEnd at if (isRtl) -width else width
             }
-            pending?.let { onTrigger(it.action) }
-            false
-        },
-        // 提高触发阈值，减少误触删除/完成。
-        positionalThreshold = { distance -> distance * 0.72f },
-    )
+            if (swipeLeft != null) {
+                SwipeAnchor.EndToStart at if (isRtl) width else -width
+            }
+        }
+    }
+    LaunchedEffect(anchors, rowWidthPx) {
+        if (rowWidthPx > 0) swipeState.updateAnchors(anchors)
+    }
+    val flingBehavior = remember(swipeState, density) {
+        SwipeActionFlingBehavior(
+            state = swipeState,
+            thresholdsFor = { direction ->
+                val action = when (direction) {
+                    SwipeAnchor.StartToEnd -> currentSwipeRight
+                    SwipeAnchor.EndToStart -> currentSwipeLeft
+                    SwipeAnchor.Settled -> null
+                }
+                SwipeThresholds(
+                    positional = action?.swipePositionalThreshold
+                        .sanitizedSwipePositionalThreshold(),
+                    velocityPx = with(density) {
+                        action?.swipeVelocityThreshold
+                            .sanitizedSwipeVelocityThreshold()
+                            .dp
+                            .toPx()
+                    },
+                )
+            },
+            onAction = { anchor ->
+                val action = when (anchor) {
+                    SwipeAnchor.StartToEnd -> currentSwipeRight
+                    SwipeAnchor.EndToStart -> currentSwipeLeft
+                    SwipeAnchor.Settled -> null
+                }
+                action?.let { currentOnTrigger(it.action) }
+            },
+        )
+    }
+    // 背景进度直接由位移计算。M3 的 progress 在 target 回到 Settled 时会返回 1，
+    // 导致轻微滑动松手后在回位途中闪成最深颜色。
+    val visual by remember(swipeState, rowWidthPx) {
+        derivedStateOf {
+            val offset = swipeState.offset.takeIf { !it.isNaN() } ?: 0f
+            val startPosition = swipeState.anchors.positionOf(SwipeAnchor.StartToEnd)
+            val endPosition = swipeState.anchors.positionOf(SwipeAnchor.EndToStart)
+            val direction = when {
+                offset == 0f -> SwipeAnchor.Settled
+                !startPosition.isNaN() && offset * startPosition > 0f -> SwipeAnchor.StartToEnd
+                !endPosition.isNaN() && offset * endPosition > 0f -> SwipeAnchor.EndToStart
+                else -> SwipeAnchor.Settled
+            }
+            SwipeVisual(
+                direction = direction,
+                progress = if (rowWidthPx > 0) {
+                    (abs(offset) / rowWidthPx).coerceIn(0f, 1f)
+                } else {
+                    0f
+                },
+            )
+        }
+    }
     // 滑动是纯手势，TalkBack 用户需要等价的自定义动作入口。
     val accessibilityActions = buildList {
         swipeRight?.let { action ->
@@ -2879,66 +3048,94 @@ private fun RecordRow(
     } else {
         Modifier.semantics { customActions = accessibilityActions }
     }
-    SwipeToDismissBox(
-        modifier = swipeModifier,
-        state = swipeState,
-        enableDismissFromStartToEnd = swipeRight != null,
-        enableDismissFromEndToStart = swipeLeft != null,
-        backgroundContent = {
-            val direction = swipeState.dismissDirection
-            val swipeAction = when (direction) {
-                SwipeToDismissBoxValue.StartToEnd -> swipeRight
-                SwipeToDismissBoxValue.EndToStart -> swipeLeft
-                SwipeToDismissBoxValue.Settled -> null
-            }
-            // 只在该方向确实声明了动作时绘制背景，避免记账等插件右滑时出现「完成」误导。
-            if (swipeAction == null) {
-                Box(Modifier.fillMaxSize())
-            } else {
-                val completing = direction == SwipeToDismissBoxValue.StartToEnd
-                val container = if (completing) {
-                    MaterialTheme.colorScheme.secondary
-                } else {
-                    MaterialTheme.colorScheme.error
-                }
-                val contentColor = if (completing) {
-                    MaterialTheme.colorScheme.onSecondary
-                } else {
-                    MaterialTheme.colorScheme.onError
-                }
-                val progress = swipeState.progress.coerceIn(0f, 1f)
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(container.copy(alpha = 0.55f + 0.45f * progress))
-                        .padding(horizontal = LifeHubSpacing.xl),
-                    horizontalArrangement = if (completing) {
-                        Arrangement.Start
-                    } else {
-                        Arrangement.End
-                    },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        painter = painterResource(
-                            if (completing) R.drawable.ic_check else R.drawable.ic_trash,
-                        ),
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp),
-                        tint = contentColor,
-                    )
-                    Spacer(Modifier.width(LifeHubSpacing.xs))
-                    Text(
-                        text = swipeAction.label,
-                        color = contentColor,
-                        fontWeight = FontWeight.SemiBold,
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                }
-            }
-        },
+    val activeAction = when (visual.direction) {
+        SwipeAnchor.StartToEnd -> swipeRight
+        SwipeAnchor.EndToStart -> swipeLeft
+        SwipeAnchor.Settled -> null
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onSizeChanged { rowWidthPx = it.width }
+            .then(swipeModifier)
+            .anchoredDraggable(
+                state = swipeState,
+                orientation = Orientation.Horizontal,
+                flingBehavior = flingBehavior,
+            ),
     ) {
-        RecordRowContent(item = item, onTrigger = onTrigger)
+        if (activeAction != null) {
+            val completing = visual.direction == SwipeAnchor.StartToEnd
+            val easedProgress = FastOutSlowInEasing.transform(visual.progress)
+            val containerBase = if (completing) {
+                MaterialTheme.colorScheme.secondary
+            } else {
+                MaterialTheme.colorScheme.error
+            }
+            val contentBase = if (completing) {
+                MaterialTheme.colorScheme.onSecondary
+            } else {
+                MaterialTheme.colorScheme.onError
+            }
+            val container = lerpColor(
+                containerBase.copy(alpha = 0.55f),
+                containerBase,
+                easedProgress,
+            )
+            val tint = lerpColor(
+                contentBase.copy(alpha = 0.55f),
+                contentBase,
+                easedProgress,
+            )
+            val iconScale = lerpFloat(0.8f, 1f, easedProgress)
+            Row(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(container)
+                    .padding(horizontal = LifeHubSpacing.xl),
+                horizontalArrangement = if (completing) {
+                    Arrangement.Start
+                } else {
+                    Arrangement.End
+                },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painter = painterResource(
+                        if (completing) R.drawable.ic_check else R.drawable.ic_trash,
+                    ),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .graphicsLayer {
+                            scaleX = iconScale
+                            scaleY = iconScale
+                        },
+                    tint = tint,
+                )
+                Spacer(Modifier.width(LifeHubSpacing.xs))
+                Text(
+                    text = activeAction.label,
+                    color = tint,
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset {
+                    IntOffset(
+                        (swipeState.offset.takeIf { !it.isNaN() } ?: 0f).roundToInt(),
+                        0,
+                    )
+                }
+                // 与 PluginCard 同色，滑动时只露出背景动作区，而不是整行被染色。
+                .background(MaterialTheme.colorScheme.surfaceContainerLow),
+        ) {
+            RecordRowContent(item = item, onTrigger = onTrigger)
+        }
     }
 }
 
