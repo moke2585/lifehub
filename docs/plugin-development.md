@@ -45,7 +45,8 @@ com.example.myplugin/
   "pluginSdkVersion": 1,
   "capabilities": [
     { "id": "ui.action", "reason": "处理新增与编辑" },
-    { "id": "storage.private", "reason": "保存插件数据" }
+    { "id": "storage.private", "reason": "保存插件数据" },
+    { "id": "notification.send", "reason": "在到期时提醒" }
   ],
   "entryPage": "home",
   "quickCreate": { "pageId": "edit", "label": "新建记录" },
@@ -107,6 +108,16 @@ com.example.myplugin/
 插件启用前，宿主展示 manifest 声明的能力清单与用途说明，用户确认后才授予。禁用、卸载或自动隔离会撤销授权。新增能力必须重新征得同意，不能沿用旧授权。
 
 能力代理在每次 action 和数据请求时同时检查：插件状态、manifest 声明、用户授权。未声明、未授权或已停用的调用都会失败。
+
+APK 插件还可以申请宿主设备能力：
+
+| 能力 | 用途 | Android 权限 |
+|---|---|---|
+| `device.camera` | 通过宿主调起系统相机拍摄 | 无（使用系统相机 Intent） |
+| `notification.send` | 通过宿主发送通知 | `POST_NOTIFICATIONS`（Android 13+） |
+| `calendar.write` | 通过宿主写入日历事件 | `READ_CALENDAR`、`WRITE_CALENDAR` |
+
+这些能力通过宿主导出的 ContentProvider 调用，协议与示例见 [插件 API 参考第 9 节](api.md#9-宿主设备服务apk-插件)。启用插件时宿主会在能力确认后请求对应的 Android 运行时权限；用户拒绝后调用会返回明确错误，插件应提示用户到系统设置授权。
 
 ## 7. 生命周期与数据
 

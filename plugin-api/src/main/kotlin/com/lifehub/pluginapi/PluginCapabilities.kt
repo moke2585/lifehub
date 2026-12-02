@@ -10,5 +10,20 @@ object PluginCapabilities {
     /** 读写该插件自己的隔离数据。 */
     const val PRIVATE_STORAGE: String = "storage.private"
 
-    val supported: Set<String> = setOf(UI_ACTION, PRIVATE_STORAGE)
+    /** 通过宿主调起系统相机拍摄照片；不直接授予相机权限。 */
+    const val DEVICE_CAMERA: String = "device.camera"
+
+    /** 通过宿主向通知栏发送通知。 */
+    const val NOTIFICATION_SEND: String = "notification.send"
+
+    /** 通过宿主向系统日历写入事件。 */
+    const val CALENDAR_WRITE: String = "calendar.write"
+
+    val supported: Set<String> = setOf(
+        UI_ACTION,
+        PRIVATE_STORAGE,
+        DEVICE_CAMERA,
+        NOTIFICATION_SEND,
+        CALENDAR_WRITE,
+    )
 }

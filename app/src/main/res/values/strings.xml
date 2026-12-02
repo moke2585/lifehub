@@ -195,12 +195,17 @@
 
     <string name="capability_ui_action">界面操作</string>
     <string name="capability_storage_private">插件私有存储</string>
+    <string name="capability_device_camera">调用摄像头</string>
+    <string name="capability_notification_send">发送通知</string>
+    <string name="capability_calendar_write">写入日历</string>
     <string name="capability_granted">已授权</string>
     <string name="capability_not_granted">未授权</string>
     <string name="capability_consent_title">启用「%1$s」</string>
     <string name="capability_consent_message">该插件申请以下能力。确认后才会启用并授权，禁用时会撤销授权。</string>
     <string name="capability_consent_confirm">同意并启用</string>
     <string name="capability_consent_cancel">取消</string>
+    <string name="notification_channel_plugins">插件通知</string>
+    <string name="notification_channel_plugins_description">插件通过 LifeHub 发出的提醒</string>
 
     <string name="plugin_page_missing_title">插件页面不存在</string>
     <string name="plugin_page_missing_message">该页面未在插件清单中声明，或 schema 校验未通过。</string>

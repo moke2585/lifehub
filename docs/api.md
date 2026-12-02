@@ -55,8 +55,11 @@ manifest 的 `pluginSdkVersion` 必须与宿主 SDK 主版本一致；`minHostVe
 
 - `ui.action`：处理 action 与动态数据源。
 - `storage.private`：访问插件私有存储。
+- `device.camera`：通过宿主调起系统相机拍摄照片。
+- `notification.send`：通过宿主向通知栏发送通知。
+- `calendar.write`：通过宿主向系统日历写入事件。
 
-每项能力必须有 `reason`。启用前宿主展示用途并请求用户确认；新增能力需要重新授权。
+每项能力必须有 `reason`。启用前宿主展示用途并请求用户确认；新增能力需要重新授权。`device.camera`、`notification.send`、`calendar.write` 只对 APK 插件开放，调用方式见第 9 节。
 
 ## 3. Action
 
@@ -255,7 +258,72 @@ APK 插件在 provider 内直接使用 `PluginModule` 的 handler 映射；宿�
 
 `HostInfo(versionCode, versionName, pluginApiMajor)`；`PluginApiVersion.MAJOR` 用于 SDK 兼容判断。
 
-## 9. 错误与状态约定
+## 9. 宿主设备服务（APK 插件）
+
+APK 插件通过宿主导出的 `ContentProvider` 反向调用设备的摄像头、通知与日历。宿主只接受已发现、已启用、已在 manifest 声明并获用户授权的插件包名，每次调用都会重新校验能力。
+
+### 发现与调用
+
+- 宿主 provider 的发现 action：`com.lifehub.host.apk.PROVIDER`（`PluginHostProtocol.ACTION_PROVIDER`）。
+- 插件在自身 `<queries>` 中声明该 action，用 `PackageManager.queryIntentContentProviders` 取得实际 authority；debug 宿主的 authority 带 `.debug` 后缀，不要写死。
+- 通过 `ContentResolver.call(uri, method, arg, extras)` 调用；`arg` 为 JSON 字符串。
+- 返回 Bundle：成功 `ok=true` 且 `json=<结果>`；失败 `ok=false` 且 `error=<消息>`。
+- 协议版本：`hostVersion` 返回 `version=1`（`PluginHostProtocol.VERSION`）。
+
+| 能力 | 方法 | 请求 | 结果 |
+|---|---|---|---|
+| `notification.send` | `notify` | `HostNotificationRequest` | `HostNotificationResult` |
+| `calendar.write` | `insertCalendarEvent` | `HostCalendarEventRequest` | `HostCalendarEventResult` |
+| `device.camera` | `capturePhoto` | `HostCameraCaptureRequest`；extras 必须含 mutable `PendingIntent` | `HostCameraCaptureResult`（立即返回 accepted，拍摄结果异步回传） |
+
+### 通知
+
+- 宿主使用固定渠道“插件通知”，插件不能自建渠道。
+- Android 13+ 需要 `POST_NOTIFICATIONS`；启用插件时宿主会请求该权限。
+- 标题最多 200 字，正文最多 2000 字；点击通知打开 LifeHub。
+- `notificationId` 可省略，由宿主按插件生成。
+
+### 日历
+
+- 需要 `READ_CALENDAR` 与 `WRITE_CALENDAR`；启用插件时宿主会请求。
+- 不传 `calendarId` 时使用主日历；没有可写日历时返回错误。
+- `endMillis` 必须晚于 `startMillis`；全天事件按本地日期换算为 UTC 日期。
+- 标题最多 200 字，描述最多 4000 字，地点最多 500 字。
+
+### 摄像头
+
+- 宿主调起系统相机，不申请 `CAMERA` 权限。
+- 插件创建回调 `PendingIntent` 时必须使用 `FLAG_MUTABLE`，否则宿主无法写入拍摄结果。
+- 回调 extras：`resultCode`、`imageUri`（`content://`，带临时读权限）、`error`。
+- 插件应在回调中立即读取并复制图片；URI 指向宿主 cache，最长保留 7 天。
+- 用户取消或没有可用相机应用时，`resultCode != RESULT_OK`，并可能携带 `error`。
+
+```kotlin
+val uri = Uri.parse("content://$authority")
+val bundle = contentResolver.call(
+    uri,
+    PluginHostProtocol.METHOD_NOTIFY,
+    PluginHostProtocol.json.encodeToString(HostNotificationRequest("标题", "正文")),
+    null,
+)
+val ok = bundle?.getBoolean(PluginHostProtocol.KEY_OK) == true
+```
+
+拍摄时把 `PendingIntent` 放入 extras 的 `PluginHostProtocol.KEY_PENDING_INTENT`，并传入可选请求 JSON：
+
+```kotlin
+val extras = Bundle().apply {
+    putParcelable(PluginHostProtocol.KEY_PENDING_INTENT, callbackPendingIntent)
+}
+contentResolver.call(
+    uri,
+    PluginHostProtocol.METHOD_CAPTURE_PHOTO,
+    PluginHostProtocol.json.encodeToString(HostCameraCaptureRequest("photo.jpg")),
+    extras,
+)
+```
+
+## 10. 错误与状态约定
 
 - 未授权能力：`Failure("未授权...")` / `PluginDataResult(isError=true)`。
 - 插件停用或隔离：宿主拒绝 action/data，不执行 handler。
@@ -263,7 +331,7 @@ APK 插件在 provider 内直接使用 `PluginModule` 的 handler 映射；宿�
 - APK 调用失败：`ok=false`、`error=<消息>`；宿主转换为 Failure 或错误态。
 - 分片校验失败：宿主丢弃 transfer 并返回错误，不截断数据。
 
-## 10. 相关文档
+## 11. 相关文档
 
 - [插件开发指南](plugin-development.md)
 - [页面 schema v1](plugin-schema-v1.md)

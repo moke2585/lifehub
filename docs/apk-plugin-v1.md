@@ -84,6 +84,7 @@ JSON 序列化使用 `plugin-api` 中的 `PluginActionRequest`、`PluginActionRe
 - APK 由 Android 包管理器验证签名；升级必须使用同一签名，降级由系统拒绝。
 - 宿主只接受 `exported=true` 且声明发现 action 的 provider。
 - provider 应校验 `callingPackage`：当前实现只允许 `com.lifehub.app` 与 `com.lifehub.app.debug`。
+- 反向调用宿主设备服务时，宿主 provider 同样校验 `callingPackage` 是否属于已发现的插件，并复核能力授权。
 - 宿主信任等级为 `APK_PLUGIN_SIGNED`，来源显示“外部安装 · 代码插件”。
 - APK 卸载后宿主不保留入口或占位；重新安装后重新发现。
 - 生产版仍需：签名证书固定、可选签名级权限、安装来源提示与恶意 provider 限流。
@@ -132,7 +133,25 @@ Samsung SM-X610 / Android 16，Debug 构建：
 
 冷启动主要耗时在拉起插件进程；分片本身在本地进程间通常为 100ms 量级。
 
-## 10. 后续
+## 10. 宿主设备服务（反向调用）
+
+除宿主调用插件外，插件也可通过宿主导出的 provider 调用设备能力：
+
+```text
+插件 APK 进程                         LifeHub 宿主进程
+TravelApkProvider  ──Binder──>  HostApiProvider
+  notify                          ├─ 校验 callingPackage 对应已发现插件
+  insertCalendarEvent             ├─ 校验能力声明与用户授权
+  capturePhoto                    ├─ NotificationManager / CalendarContract
+                                  └─ HostCameraActivity → 系统相机
+```
+
+- 发现 action：`com.lifehub.host.apk.PROVIDER`；authority 由插件查询获得，不写死。
+- 宿主按 `callingPackage` 反查已发现的 APK 插件，并调用 `PluginCapabilityBroker` 复核启用状态、manifest 声明与授权。
+- 通知、日历直接执行；摄像头由 `HostCameraActivity` 调起系统相机，通过插件传入的 mutable `PendingIntent` 异步回传临时图片 URI。
+- 完整方法、模型与限制见 [插件 API 参考第 9 节](api.md#9-宿主设备服务apk-插件)。
+
+## 11. 后续
 
 - provider 请求方向分片，支持大于 512 KiB 的备份导入。
 - 签名证书固定、调用方白名单与安装来源提示。

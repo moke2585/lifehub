@@ -34,5 +34,8 @@ internal fun pluginStatusColor(status: PluginStatus): Color = when (status) {
 internal fun capabilityLabel(capabilityId: String): String = when (capabilityId) {
     PluginCapabilities.UI_ACTION -> stringResource(R.string.capability_ui_action)
     PluginCapabilities.PRIVATE_STORAGE -> stringResource(R.string.capability_storage_private)
+    PluginCapabilities.DEVICE_CAMERA -> stringResource(R.string.capability_device_camera)
+    PluginCapabilities.NOTIFICATION_SEND -> stringResource(R.string.capability_notification_send)
+    PluginCapabilities.CALENDAR_WRITE -> stringResource(R.string.capability_calendar_write)
     else -> capabilityId
 }

@@ -110,6 +110,15 @@ class ApkPluginPackageSource(
 
     fun installedHandle(pluginId: String): ApkPluginHandle? = discover()[pluginId]
 
+    /**
+     * 按调用方包名反查插件 ID，只使用已缓存的发现结果。
+     *
+     * 宿主服务 provider 在插件进程的 Binder 调用中执行，不能再次回调插件 provider
+     * （可能造成跨进程互等），因此这里不触发重新发现。
+     */
+    fun cachedPluginIdForPackage(packageName: String): String? =
+        handles?.entries?.firstOrNull { it.value.packageName == packageName }?.key
+
     fun dispatchAction(request: PluginActionRequest): PluginActionResult {
         val handle = discover()[request.pluginId]
             ?: return PluginActionResult.Failure("插件 APK 未安装：${request.pluginId}")

@@ -84,6 +84,7 @@
 ## 4. 隐私与安全核查
 
 - [x] 1.1.0 仅新增 `INTERNET` 与 `REQUEST_INSTALL_PACKAGES`，用途与访问域名见 [隐私说明](privacy.md#6-网络与第三方)；未集成广告、统计、推送或账号 SDK。
+- [x] 1.2.2 权限确认：新增 `POST_NOTIFICATIONS`、`READ_CALENDAR`、`WRITE_CALENDAR`，仅在插件声明对应能力并经用户确认启用后使用；摄像头通过系统相机 Intent，不申请 `CAMERA`。
 - [x] `allowBackup=false`，`dataExtractionRules` 排除 root/file/database/sharedpref/external。
 - [x] 发布包不包含调试入口、开发签名或 `android:debuggable="true"`（签名 release 包 `aapt2 dump badging` 无 debuggable 输出）。
 - [x] 已阅读并更新 [隐私、数据与能力说明](privacy.md)。
@@ -184,6 +185,7 @@
 | Material 3 背景与 Hero | 通过 | 2026-11-22：首页生成式壁纸、三段表面色 scrim、Hero 渐变与工具插画浅色/深色均正常；窄屏隐藏插画，文字不裁切 |
 | Material 3 卡片与空态 | 通过 | 2026-11-22：首页工具卡、插件页卡片改为非对称大圆角；记录行徽章改为圆角方章；空态显示空盒插画；浅色/深色对比度正常 |
 | 主页与插件页背景 | 通过 | 2026-11-22：主页新壁纸与记账/任务/旅迹插件页背景的浅色、深色均可见，正文与卡片对比正常；插件页无横幅；指标卡金额在平板 38% 分栏自动折行不截断；统计页柱状图与环图、旅迹地图图例、任务筛选选择器显示正常 |
+| 宿主设备服务接口 | 接口层通过 | 2026-12-02：`HostApiProvider` 注册为 `com.lifehub.app.hostapi`；非插件调用方调用 `hostVersion` 返回“未授权的调用方”；`POST_NOTIFICATIONS`、`READ_CALENDAR`、`WRITE_CALENDAR` 已声明并在插件启用确认后请求。通知、日历、拍摄的端到端调用待首个接入插件后回归 |
 | 备份导出/导入 | 通过 | 导出、导入预览、覆盖导入、数据校验通过 |
 | 应用升级 | 通过 | `adb install -r` 覆盖安装后插件状态与数据保留 |
 | 连续异常隔离 | 自动化通过 | 单元测试覆盖；设备未注入故障 |

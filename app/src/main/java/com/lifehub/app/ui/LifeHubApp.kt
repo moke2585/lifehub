@@ -1,6 +1,8 @@
 package com.lifehub.app.ui
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -16,6 +18,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -88,6 +91,7 @@ import com.lifehub.app.ui.theme.LifeHubMotion
 import com.lifehub.app.ui.theme.LocalReduceMotion
 import com.lifehub.pluginapi.PluginActionRequest
 import com.lifehub.pluginapi.PluginActionResult
+import com.lifehub.pluginapi.PluginCapabilities
 import com.lifehub.pluginapi.PluginDataResult
 import com.lifehub.pluginapi.PluginDescriptor
 import com.lifehub.pluginapi.PluginStatus
@@ -513,6 +517,29 @@ private fun PluginRoutes(
     var searchReturn by rememberSaveable { mutableStateOf(false) }
     var marketPluginId by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
+    val hostPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { }
+    val requestHostPermissions: (PluginDescriptor) -> Unit = { descriptor ->
+        val capabilityIds = descriptor.manifest?.capabilities.orEmpty().map { it.id }.toSet()
+        val wanted = buildList {
+            if (PluginCapabilities.NOTIFICATION_SEND in capabilityIds &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            ) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            if (PluginCapabilities.CALENDAR_WRITE in capabilityIds) {
+                add(Manifest.permission.READ_CALENDAR)
+                add(Manifest.permission.WRITE_CALENDAR)
+            }
+        }.filter { permission ->
+            ContextCompat.checkSelfPermission(context, permission) !=
+                PackageManager.PERMISSION_GRANTED
+        }
+        if (wanted.isNotEmpty()) {
+            hostPermissionLauncher.launch(wanted.toTypedArray())
+        }
+    }
     val searchPrefs = remember {
         context.getSharedPreferences("lifehub_search", Context.MODE_PRIVATE)
     }
@@ -793,6 +820,7 @@ private fun PluginRoutes(
             descriptor = descriptor,
             onConfirm = {
                 onEnablePlugin(descriptor.pluginId)
+                requestHostPermissions(descriptor)
                 pendingEnable = null
             },
             onDismiss = { pendingEnable = null },
