@@ -23,6 +23,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,8 +67,11 @@ import com.lifehub.pluginapi.PluginDataResult
 import com.lifehub.pluginapi.PluginDescriptor
 import com.lifehub.pluginapi.PluginNode
 import com.lifehub.pluginapi.PluginPageDocument
+import com.lifehub.pluginapi.PluginPageFields
+import com.lifehub.pluginapi.PluginRefreshRequest
 import com.lifehub.pluginapi.PluginTopBarAction
 import com.lifehub.pluginapi.PluginTopBarIcons
+import com.lifehub.pluginapi.dataSourceIds
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -84,7 +88,8 @@ fun PluginPageScreen(
     onBack: () -> Unit,
     onAction: suspend (PluginActionRequest) -> PluginActionResult,
     onNavigate: (String, Map<String, String>) -> Unit,
-    loadData: suspend (String) -> PluginDataResult,
+    /** sourceId + offset；offset 由「加载更多」场景传入。 */
+    loadData: suspend (String, Int) -> PluginDataResult,
     modifier: Modifier = Modifier,
     scrollState: ScrollState = rememberScrollState(),
     initialPageData: Map<String, PluginDataResult> = emptyMap(),
@@ -125,13 +130,20 @@ fun PluginPageScreen(
         }
     }
     val loadFailedTitle = stringResource(R.string.renderer_load_failed)
-    val sources = remember(document) { document.dataSources() }
+    val sources = remember(document) { document.dataSourceIds() }
     var refreshToken by remember { mutableIntStateOf(0) }
+    var refreshRequest by remember { mutableStateOf(PluginRefreshRequest.ALL) }
+    var lastDataRevision by remember { mutableIntStateOf(dataRevision) }
     var pageData by remember(document.pageId, initialParams) {
         mutableStateOf(initialPageData)
     }
     var slowLoad by remember(document.pageId, initialParams) { mutableStateOf(false) }
     var pendingTopBarAction by remember { mutableStateOf<PluginTopBarAction?>(null) }
+
+    fun requestRefresh(request: PluginRefreshRequest) {
+        refreshRequest = request
+        refreshToken += 1
+    }
 
     fun runTopBarAction(topAction: PluginTopBarAction) {
         val action = topAction.action
@@ -151,7 +163,12 @@ fun PluginPageScreen(
                 ) {
                     is PluginActionResult.Navigate -> onNavigate(result.pageId, result.params)
                     is PluginActionResult.Refresh -> {
-                        refreshToken += 1
+                        requestRefresh(
+                            PluginRefreshRequest(
+                                sourceIds = result.sourceIds,
+                                append = result.append,
+                            ),
+                        )
                         result.message?.let { showLatestMessage(it) }
                     }
 
@@ -173,22 +190,53 @@ fun PluginPageScreen(
 
     LaunchedEffect(document.pageId, initialParams, refreshToken, dataRevision) {
         slowLoad = false
+        // 宿主写操作后一律整页刷新；只有插件显式声明局部刷新时才按 sourceIds 加载。
+        val request = if (dataRevision != lastDataRevision) {
+            lastDataRevision = dataRevision
+            PluginRefreshRequest.ALL
+        } else {
+            refreshRequest
+        }
+        val targets = if (request.sourceIds.isEmpty()) {
+            sources
+        } else {
+            request.sourceIds.filter { it in sources }
+        }
         // 只有加载超过 400ms 才显示骨架，避免一闪而过。
         val slowTimer = launch {
             delay(400)
             slowLoad = true
         }
-        val loaded = sources.associateWith { sourceId ->
-            runCatching { loadData(sourceId) }.getOrElse { error ->
+        val loaded = targets.associateWith { sourceId ->
+            val offset = if (request.append) pageData[sourceId]?.items?.size ?: 0 else 0
+            runCatching { loadData(sourceId, offset) }.getOrElse { error ->
                 PluginDataResult(
                     emptyTitle = loadFailedTitle,
                     emptyMessage = error.message ?: "",
+                    isError = true,
                 )
             }
         }
         slowTimer.cancel()
-        pageData = loaded
-        onPageDataChange(loaded)
+        pageData = when {
+            request.append -> pageData + loaded.mapValues { (id, fresh) ->
+                val previous = pageData[id]
+                if (previous == null) fresh else fresh.copy(
+                    items = (previous.items + fresh.items).distinctBy { it.id },
+                )
+            }
+
+            request.sourceIds.isEmpty() -> loaded
+            else -> pageData + loaded
+        }
+        onPageDataChange(pageData)
+        if (request.append) {
+            loaded.values.firstOrNull { it.isError }?.let { error ->
+                showLatestMessage(
+                    error.emptyMessage.ifBlank { "加载更多失败，请稍后重试" },
+                )
+            }
+        }
     }
 
     // 顶栏高度固定，标题下的插件名会被裁切，此时只保留页面标题。
@@ -199,15 +247,38 @@ fun PluginPageScreen(
         }
         width >= 840.dp
     }
+    // 主创建动作提升为 FAB：平板上顶栏图标离内容太远，拇指与手写笔都更难触达。
+    val fabAction = remember(document) {
+        document.topBarActions.firstOrNull { it.icon == PluginTopBarIcons.ADD }
+    }
     // 单列页面限制 720dp 保证阅读宽度；双列页面需要更宽，避免内部 38/62 分栏被挤窄。
-    val contentMaxWidth = if (isWideLayout) {
-        LifeHubContentWidth.maxHome
-    } else {
-        LifeHubContentWidth.maxContent
+    // 只有「纯表单页」才收窄到 560dp；图表页、地图页仍然可以使用整幅宽度。
+    val contentMaxWidth = when {
+        document.hasInput() && !document.hasRecordList() -> LifeHubContentWidth.maxForm
+        isWideLayout -> LifeHubContentWidth.maxHome
+        else -> LifeHubContentWidth.maxContent
     }
     Scaffold(
         modifier = modifier,
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        floatingActionButton = {
+            fabAction?.let { action ->
+                FloatingActionButton(
+                    onClick = {
+                        if (action.action.confirmDialog() != null) {
+                            pendingTopBarAction = action
+                        } else {
+                            runTopBarAction(action)
+                        }
+                    },
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_add),
+                        contentDescription = action.contentDescription,
+                    )
+                }
+            }
+        },
         topBar = {
             LifeHubTopBar(
                 title = {
@@ -237,24 +308,26 @@ fun PluginPageScreen(
                     }
                 },
                 actions = {
-                    document.topBarActions.forEach { topAction ->
-                        val iconRes = topBarIconRes(topAction.icon) ?: return@forEach
-                        IconButton(
-                            onClick = {
-                                if (topAction.action.confirmDialog() != null) {
-                                    pendingTopBarAction = topAction
-                                } else {
-                                    runTopBarAction(topAction)
-                                }
-                            },
-                        ) {
-                            Icon(
-                                painter = painterResource(iconRes),
-                                contentDescription = topAction.contentDescription,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                    document.topBarActions
+                        .filter { it !== fabAction }
+                        .forEach { topAction ->
+                            val iconRes = topBarIconRes(topAction.icon) ?: return@forEach
+                            IconButton(
+                                onClick = {
+                                    if (topAction.action.confirmDialog() != null) {
+                                        pendingTopBarAction = topAction
+                                    } else {
+                                        runTopBarAction(topAction)
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    painter = painterResource(iconRes),
+                                    contentDescription = topAction.contentDescription,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
-                    }
                 },
             )
         },
@@ -272,8 +345,11 @@ fun PluginPageScreen(
                     .fillMaxSize()
                     .verticalScroll(scrollState)
                     .padding(
-                        horizontal = LifeHubSpacing.xl,
-                        vertical = LifeHubSpacing.lg,
+                        start = LifeHubSpacing.xl,
+                        end = LifeHubSpacing.xl,
+                        top = LifeHubSpacing.lg,
+                        // FAB 会盖住末尾内容，留出足够的安全距离。
+                        bottom = if (fabAction != null) 96.dp else LifeHubSpacing.lg,
                     ),
             ) {
                 if (slowLoad && pageData.isEmpty() && sources.isNotEmpty()) {
@@ -290,7 +366,7 @@ fun PluginPageScreen(
                             showLatestMessage(message, actionLabel, onAction)
                         },
                         pageData = pageData,
-                        onRefresh = { refreshToken += 1 },
+                        onRefresh = { request -> requestRefresh(request) },
                         wideLayout = isWideLayout,
                         onExportImage = { fileName, bytes ->
                             saveExportImage(exportContext, fileName, bytes)
@@ -420,7 +496,11 @@ private suspend fun saveExportImage(context: Context, fileName: String, bytes: B
         }.getOrNull()
     }
 
-/** 每个插件一套浅/深背景；顶部轻、底部重的 scrim 保证列表与图表可读。 */
+/**
+ * 每个插件一套浅/深氛围图，只铺在页面顶部并向下淡出到表面色。
+ *
+ * 正文与说明文字不再直接压在插画上：可读性由表面色保证，插画只承担品牌与分区氛围。
+ */
 @Composable
 private fun PluginPageBackdrop(pluginId: String) {
     val scheme = MaterialTheme.colorScheme
@@ -437,29 +517,44 @@ private fun PluginPageBackdrop(pluginId: String) {
 
         else -> null
     }
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(scheme.surface),
+    ) {
         if (artRes != null) {
             Image(
                 painter = painterResource(artRes),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                alpha = if (dark) 0.72f else 0.82f,
-                modifier = Modifier.fillMaxSize(),
+                alpha = if (dark) 0.55f else 0.6f,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(260.dp),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(260.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to scheme.surface.copy(alpha = if (dark) 0.30f else 0.24f),
+                            0.55f to scheme.surface.copy(alpha = if (dark) 0.78f else 0.74f),
+                            1f to scheme.surface,
+                        ),
+                    ),
             )
         }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to scheme.surface.copy(alpha = if (dark) 0.22f else 0.18f),
-                        0.42f to scheme.surface.copy(alpha = if (dark) 0.62f else 0.52f),
-                        1f to scheme.surface.copy(alpha = if (dark) 0.96f else 0.94f),
-                    ),
-                ),
-        )
     }
 }
+
+/** 页面是否包含列表型节点；用于区分「列表页」与「表单页」的宽度策略。 */
+private fun PluginPageDocument.hasRecordList(): Boolean =
+    PluginPageFields.anyNode(nodes) { it is PluginNode.RecordList || it is PluginNode.CardList }
+
+/** 页面是否包含输入框；用于识别需要收窄宽度的纯表单页。 */
+private fun PluginPageDocument.hasInput(): Boolean =
+    PluginPageFields.anyNode(nodes) { it is PluginNode.Input }
 
 private fun PluginAction.confirmDialog(): PluginConfirmDialog? = when (this) {
     is PluginAction.Host -> confirm
@@ -469,26 +564,4 @@ private fun PluginAction.confirmDialog(): PluginConfirmDialog? = when (this) {
 private fun PluginAction.extraParams(): Map<String, String> = when (this) {
     is PluginAction.Host -> params
     is PluginAction.Navigate -> params
-}
-
-private fun PluginPageDocument.dataSources(): List<String> = buildList {
-    val seen = mutableSetOf<String>()
-
-    fun visit(nodes: List<PluginNode>) {
-        nodes.forEach { node ->
-            when (node) {
-                is PluginNode.RecordList -> if (seen.add(node.sourceId)) add(node.sourceId)
-                is PluginNode.Metrics -> if (seen.add(node.sourceId)) add(node.sourceId)
-                is PluginNode.BarChart -> if (seen.add(node.sourceId)) add(node.sourceId)
-                is PluginNode.DonutChart -> if (seen.add(node.sourceId)) add(node.sourceId)
-                is PluginNode.GeoMap -> if (seen.add(node.sourceId)) add(node.sourceId)
-                is PluginNode.PeriodNav -> if (seen.add(node.sourceId)) add(node.sourceId)
-                is PluginNode.IconGrid -> if (seen.add(node.sourceId)) add(node.sourceId)
-                is PluginNode.Section -> visit(node.children)
-                is PluginNode.Row -> visit(node.children)
-                else -> Unit
-            }
-        }
-    }
-    visit(nodes)
 }

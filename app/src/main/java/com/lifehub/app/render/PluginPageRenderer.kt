@@ -82,8 +82,11 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -130,9 +133,12 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.drawText
@@ -164,9 +170,11 @@ import com.lifehub.app.ui.theme.rememberPressScale
 import com.lifehub.pluginapi.PluginAction
 import com.lifehub.pluginapi.PluginActionRequest
 import com.lifehub.pluginapi.PluginActionResult
+import com.lifehub.pluginapi.PluginBannerTone
 import com.lifehub.pluginapi.PluginButtonEmphasis
 import com.lifehub.pluginapi.PluginConfirmDialog
 import com.lifehub.pluginapi.PluginDataItem
+import com.lifehub.pluginapi.PluginDataLimits
 import com.lifehub.pluginapi.PluginDataResult
 import com.lifehub.pluginapi.PluginDataTone
 import com.lifehub.pluginapi.PluginGeoLevel
@@ -174,12 +182,21 @@ import com.lifehub.pluginapi.PluginGeoMapData
 import com.lifehub.pluginapi.PluginGeoPoint
 import com.lifehub.pluginapi.PluginGeoRegion
 import com.lifehub.pluginapi.PluginInputKind
+import com.lifehub.pluginapi.PluginInputValidation
+import com.lifehub.pluginapi.PluginKeyValueItem
 import com.lifehub.pluginapi.PluginListItem
 import com.lifehub.pluginapi.PluginMetric
 import com.lifehub.pluginapi.PluginNode
 import com.lifehub.pluginapi.PluginPageDocument
+import com.lifehub.pluginapi.PluginPageFields
+import com.lifehub.pluginapi.PluginPatternSafety
+import com.lifehub.pluginapi.PluginRefreshRequest
 import com.lifehub.pluginapi.PluginSelectorIcons
 import com.lifehub.pluginapi.PluginSwipeDefaults
+import com.lifehub.pluginapi.collectFieldIds
+import com.lifehub.pluginapi.evaluate
+import com.lifehub.pluginapi.filterVisibleParams
+import com.lifehub.pluginapi.prunedNodes
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -195,6 +212,36 @@ import kotlin.math.sqrt
 /** 页面已有周期导航时，指标卡不再重复显示同一个周期标签。 */
 private val LocalMetricPeriodLabel = compositionLocalOf { true }
 
+/** 宽屏单页布局：按钮不再拉满整行，表单控件保持可读宽度。 */
+private val LocalPluginWideLayout = compositionLocalOf { false }
+
+/** 数据源重新加载入口，供空态、错误态的「重试」与局部刷新使用。 */
+private val LocalPluginRefresh = compositionLocalOf<(PluginRefreshRequest) -> Unit> { {} }
+
+/**
+ * 只有「摘要 + 列表」形态的页面才在宽屏下分两栏。
+ *
+ * 判定条件：记录列表是页面的最后一个节点，且它之前存在指标、周期导航、图表或筛选器等摘要节点。
+ * 表单页、选择页与带尾部动作的页面保持单列，避免右栏被塞进按钮、说明文字等零散内容。
+ *
+ * 只对 schema v1 生效；v2 页面用 `pane` 节点显式声明分栏。
+ */
+private fun summarySplitIndex(nodes: List<PluginNode>, schemaVersion: Int): Int {
+    if (schemaVersion >= 2) return -1
+    val index = nodes.indexOfFirst { it is PluginNode.RecordList }
+    if (index <= 0 || index != nodes.lastIndex) return -1
+    val hasSummary = nodes.take(index).any { node ->
+        node is PluginNode.Metrics ||
+            node is PluginNode.PeriodNav ||
+            node is PluginNode.BarChart ||
+            node is PluginNode.DonutChart ||
+            node is PluginNode.Chips ||
+            node is PluginNode.Segmented ||
+            node is PluginNode.Selector
+    }
+    return if (hasSummary) index else -1
+}
+
 /**
  * 声明式页面渲染器：只认识 schema v1 的节点与动作，不执行任意 HTML、脚本或原生视图。
  */
@@ -208,13 +255,14 @@ fun PluginPageRenderer(
     onShowMessage: (String, String?, (() -> Unit)?) -> Unit,
     modifier: Modifier = Modifier,
     pageData: Map<String, PluginDataResult> = emptyMap(),
-    onRefresh: () -> Unit = {},
+    onRefresh: (PluginRefreshRequest) -> Unit = {},
     wideLayout: Boolean = false,
     /** 保存插件导出的图片，返回可展示的路径；返回 null 表示失败。 */
     onExportImage: suspend (fileName: String, pngBytes: ByteArray) -> String? = { _, _ -> null },
 ) {
     val defaultValues = remember(document) { document.defaultFieldValues() }
     val chipOptions = remember(document) { document.collectChipOptions() }
+    val declaredFieldIds = remember(document) { document.collectFieldIds().toSet() }
     val inputValues = remember(document.pageId, initialParams, chipOptions) {
         mutableStateMapOf<String, String>().apply {
             putAll(defaultValues)
@@ -226,14 +274,25 @@ fun PluginPageRenderer(
             }
         }
     }
-    val inputIds = remember(document) { document.collectFieldIds() }
-    val requiredInputs = remember(document) {
-        document.collectInputs().filter { it.required }
+    /** 输入校验失败时的内联错误文案，按输入 id 索引。 */
+    val inputErrors = remember(document.pageId) { mutableStateMapOf<String, String>() }
+    // 条件容器按当前输入裁剪：隐藏的输入不参与必填校验，也不会随动作提交。
+    val hasConditions = remember(document) {
+        PluginPageFields.anyNode(document.nodes) { it is PluginNode.When }
+    }
+    val visibleNodes by remember(document) {
+        derivedStateOf { document.prunedNodes(inputValues, hasConditions) }
+    }
+    val inputIds by remember(document) {
+        derivedStateOf { PluginPageFields.fieldIds(visibleNodes) }
+    }
+    val requiredInputs by remember(document) {
+        derivedStateOf { PluginPageFields.inputs(visibleNodes).filter { it.required } }
     }
     var pendingAction by remember { mutableStateOf<PendingAction?>(null) }
     val requiredPrefix = stringResource(R.string.renderer_required_missing_prefix)
+    val invalidPrefix = stringResource(R.string.renderer_invalid_input_prefix)
     val scope = rememberCoroutineScope()
-
     fun execute(action: PluginAction, params: Map<String, String>) {
         when (action) {
             is PluginAction.Host -> {
@@ -271,7 +330,12 @@ fun PluginPageRenderer(
                                     },
                                 )
                             }
-                            onRefresh()
+                            onRefresh(
+                                PluginRefreshRequest(
+                                    sourceIds = result.sourceIds,
+                                    append = result.append,
+                                ),
+                            )
                         }
 
                         PluginActionResult.Success -> Unit
@@ -287,9 +351,27 @@ fun PluginPageRenderer(
         val missing = requiredInputs.filter { input ->
             inputValues[input.id].isNullOrBlank()
         }
-        if (missing.isNotEmpty()) {
+        val invalid = PluginPageFields.inputs(visibleNodes).mapNotNull { input ->
+            val validation = input.validation ?: return@mapNotNull null
+            val value = inputValues[input.id].orEmpty()
+            val message = validation.failureMessage(value) ?: return@mapNotNull null
+            input to message
+        }
+        // 先清掉上一次的内联错误，再写入本轮结果，避免旧提示残留。
+        inputErrors.clear()
+        if (missing.isNotEmpty() || invalid.isNotEmpty()) {
+            missing.forEach { inputErrors[it.id] = requiredPrefix.trim() }
+            invalid.forEach { (input, message) -> inputErrors[input.id] = message }
             onShowMessage(
-                requiredPrefix + missing.joinToString("、") { it.label },
+                buildString {
+                    if (missing.isNotEmpty()) {
+                        append(requiredPrefix + missing.joinToString("、") { it.label })
+                    }
+                    if (invalid.isNotEmpty()) {
+                        if (isNotEmpty()) append("；")
+                        append(invalidPrefix + invalid.joinToString("、") { it.first.label })
+                    }
+                },
                 null,
                 null,
             )
@@ -297,7 +379,11 @@ fun PluginPageRenderer(
         }
 
         val params = (
-            initialParams +
+            filterVisibleParams(
+                initialParams = initialParams,
+                declaredFieldIds = declaredFieldIds,
+                visibleFieldIds = inputIds,
+            ) +
                 inputIds.associateWith { inputValues[it].orEmpty() } +
                 extraParams
             ).filterValues { it.isNotBlank() }
@@ -310,6 +396,11 @@ fun PluginPageRenderer(
         } else {
             execute(action, params)
         }
+    }
+
+    /** 「加载更多」：只带列表自身的参数与当前偏移量，不叠加页面输入。 */
+    fun triggerLoadMore(action: PluginAction, offset: Int) {
+        execute(action, mapOf("offset" to offset.toString()))
     }
 
     /** 列表行/滑动动作的参数已经完整描述目标，不再叠加当前页面的初始参数。 */
@@ -342,9 +433,26 @@ fun PluginPageRenderer(
 
     // 页面自带周期导航时只显示一次周期，避免导航卡与指标卡重复。
     val showMetricPeriod = document.nodes.none { it is PluginNode.PeriodNav }
-    CompositionLocalProvider(LocalMetricPeriodLabel provides showMetricPeriod) {
+    CompositionLocalProvider(
+        LocalMetricPeriodLabel provides showMetricPeriod,
+        LocalPluginWideLayout provides wideLayout,
+        LocalPluginRefresh provides onRefresh,
+    ) {
+    val renderNode: @Composable (PluginNode) -> Unit = { node ->
+        RenderNode(
+            node = node,
+            inputValues = inputValues,
+            inputErrors = inputErrors,
+            pageData = pageData,
+            onTrigger = { action -> trigger(action) },
+            onRegionTrigger = ::trigger,
+            onRowTrigger = ::triggerExact,
+            onCarryTrigger = ::triggerCarry,
+            onLoadMore = ::triggerLoadMore,
+        )
+    }
     val splitIndex = if (wideLayout) {
-        document.nodes.indexOfFirst { it is PluginNode.RecordList }
+        summarySplitIndex(visibleNodes, document.schemaVersion)
     } else {
         -1
     }
@@ -358,33 +466,13 @@ fun PluginPageRenderer(
                 modifier = Modifier.weight(0.38f),
                 verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.md),
             ) {
-                document.nodes.take(splitIndex).forEach { node ->
-                    RenderNode(
-                        node = node,
-                        inputValues = inputValues,
-                        pageData = pageData,
-                        onTrigger = { action -> trigger(action) },
-                        onRegionTrigger = ::trigger,
-                        onRowTrigger = ::triggerExact,
-                        onCarryTrigger = ::triggerCarry,
-                    )
-                }
+                visibleNodes.take(splitIndex).forEach { renderNode(it) }
             }
             Column(
                 modifier = Modifier.weight(0.62f),
                 verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.lg),
             ) {
-                document.nodes.drop(splitIndex).forEach { node ->
-                    RenderNode(
-                        node = node,
-                        inputValues = inputValues,
-                        pageData = pageData,
-                        onTrigger = { action -> trigger(action) },
-                        onRegionTrigger = ::trigger,
-                        onRowTrigger = ::triggerExact,
-                        onCarryTrigger = ::triggerCarry,
-                    )
-                }
+                visibleNodes.drop(splitIndex).forEach { renderNode(it) }
             }
         }
     } else {
@@ -392,17 +480,7 @@ fun PluginPageRenderer(
             modifier = modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.lg),
         ) {
-            document.nodes.forEach { node ->
-                RenderNode(
-                    node = node,
-                    inputValues = inputValues,
-                    pageData = pageData,
-                    onTrigger = { action -> trigger(action) },
-                    onRegionTrigger = ::trigger,
-                    onRowTrigger = ::triggerExact,
-                    onCarryTrigger = ::triggerCarry,
-                )
-            }
+            visibleNodes.forEach { renderNode(it) }
         }
     }
 
@@ -435,12 +513,29 @@ fun PluginPageRenderer(
 private fun RenderNode(
     node: PluginNode,
     inputValues: MutableMap<String, String>,
+    inputErrors: MutableMap<String, String>,
     pageData: Map<String, PluginDataResult>,
     onTrigger: (PluginAction) -> Unit,
     onRegionTrigger: (PluginAction, Map<String, String>) -> Unit,
     onRowTrigger: (PluginAction) -> Unit,
     onCarryTrigger: (PluginAction) -> Unit,
+    onLoadMore: (PluginAction, Int) -> Unit,
 ) {
+    val children: @Composable (List<PluginNode>) -> Unit = { list ->
+        list.forEach { child ->
+            RenderNode(
+                child,
+                inputValues,
+                inputErrors,
+                pageData,
+                onTrigger,
+                onRegionTrigger,
+                onRowTrigger,
+                onCarryTrigger,
+                onLoadMore,
+            )
+        }
+    }
     when (node) {
         is PluginNode.Title -> Text(
             text = node.text,
@@ -449,6 +544,7 @@ private fun RenderNode(
                 2 -> MaterialTheme.typography.titleLarge
                 else -> MaterialTheme.typography.titleMedium
             },
+            modifier = Modifier.semantics { heading() },
         )
 
         is PluginNode.Text -> {
@@ -466,18 +562,26 @@ private fun RenderNode(
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
+                modifier = if (heading) {
+                    Modifier.semantics { heading() }
+                } else {
+                    Modifier
+                },
             )
         }
 
         is PluginNode.Button -> {
             val interactionSource = remember { MutableInteractionSource() }
             val pressScale = rememberPressScale(interactionSource, node.enabled)
-            val buttonModifier = Modifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    scaleX = pressScale
-                    scaleY = pressScale
-                }
+            // 宽屏下按钮按内容宽度左对齐，窄屏仍然拉满，方便单手点击。
+            val buttonModifier = if (LocalPluginWideLayout.current) {
+                Modifier.widthIn(min = 200.dp, max = 360.dp)
+            } else {
+                Modifier.fillMaxWidth()
+            }.graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             if (node.emphasis == PluginButtonEmphasis.SECONDARY) {
                 FilledTonalButton(
                     onClick = { onTrigger(node.action) },
@@ -508,17 +612,7 @@ private fun RenderNode(
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
-            node.children.forEach { child ->
-                RenderNode(
-                    child,
-                    inputValues,
-                    pageData,
-                    onTrigger,
-                    onRegionTrigger,
-                    onRowTrigger,
-                    onCarryTrigger,
-                )
-            }
+            children(node.children)
         }
 
         is PluginNode.ListBlock -> PluginListView(node.items)
@@ -527,6 +621,9 @@ private fun RenderNode(
             node = node,
             data = pageData[node.sourceId],
             onTrigger = if (node.carryInputs) onCarryTrigger else onRowTrigger,
+            onLoadMore = node.loadMoreAction?.let { action ->
+                { offset -> onLoadMore(action, offset) }
+            },
         )
 
         is PluginNode.Metrics -> PluginMetricsView(
@@ -609,11 +706,13 @@ private fun RenderNode(
                     RenderNode(
                         child,
                         inputValues,
+                        inputErrors,
                         pageData,
                         onTrigger,
                         onRegionTrigger,
                         onRowTrigger,
                         onCarryTrigger,
+                        onLoadMore,
                     )
                 }
             }
@@ -660,7 +759,11 @@ private fun RenderNode(
         is PluginNode.Input -> PluginInputField(
             node = node,
             value = inputValues[node.id].orEmpty(),
-            onValueChange = { inputValues[node.id] = it },
+            error = inputErrors[node.id],
+            onValueChange = {
+                inputValues[node.id] = it
+                inputErrors.remove(node.id)
+            },
             onSubmit = node.action?.let { action -> { onTrigger(action) } },
         )
 
@@ -683,6 +786,77 @@ private fun RenderNode(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+
+        // 渲染前已按条件裁剪，这里只作为兜底：条件成立时直接渲染子节点。
+        is PluginNode.When ->
+            if (node.condition.evaluate(inputValues)) children(node.children)
+
+        is PluginNode.Pane -> PluginPane(
+            node = node,
+            wideLayout = LocalPluginWideLayout.current,
+            content = children,
+        )
+
+        is PluginNode.CardList -> PluginCardListView(
+            node = node,
+            data = pageData[node.sourceId],
+            onTrigger = if (node.carryInputs) onCarryTrigger else onRowTrigger,
+            onLoadMore = node.loadMoreAction?.let { action ->
+                { offset -> onLoadMore(action, offset) }
+            },
+        )
+
+        is PluginNode.Switch -> PluginSwitchField(
+            node = node,
+            checked = inputValues[node.id].toBoolean(),
+            onCheckedChange = { checked ->
+                inputValues[node.id] = checked.toString()
+                node.action?.let(onTrigger)
+            },
+        )
+
+        is PluginNode.Slider -> PluginSliderField(
+            node = node,
+            value = inputValues[node.id]?.toFloatOrNull() ?: node.defaultValue ?: node.min,
+            onValueChange = { value ->
+                inputValues[node.id] = formatSliderValue(value, node.step)
+            },
+            onValueChangeFinished = { node.action?.let(onTrigger) },
+        )
+
+        is PluginNode.Divider -> HorizontalDivider(
+            modifier = if (node.inset) {
+                Modifier.padding(horizontal = LifeHubSpacing.lg)
+            } else {
+                Modifier
+            },
+            color = MaterialTheme.colorScheme.outlineVariant,
+        )
+
+        is PluginNode.Banner -> PluginBannerView(
+            node = node,
+            onTrigger = onTrigger,
+        )
+
+        is PluginNode.KeyValue -> PluginKeyValueView(node.items)
+
+        is PluginNode.Progress -> PluginProgressView(node)
+
+        is PluginNode.Tabs -> PluginTabsField(
+            node = node,
+            selected = inputValues[node.id].orEmpty(),
+            onSelect = { value ->
+                inputValues[node.id] = value
+                node.action?.let(onTrigger)
+            },
+        )
+
+        // 未知节点由解析器降级而来，宿主无法渲染；给一行弱化提示而不是静默丢失。
+        is PluginNode.Unknown -> Text(
+            text = stringResource(R.string.renderer_unknown_node, node.type),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -690,6 +864,7 @@ private fun RenderNode(
 private fun PluginInputField(
     node: PluginNode.Input,
     value: String,
+    error: String? = null,
     onValueChange: (String) -> Unit,
     onSubmit: (() -> Unit)? = null,
 ) {
@@ -725,6 +900,8 @@ private fun PluginInputField(
         singleLine = !node.multiline,
         minLines = if (node.multiline) 4 else 1,
         maxLines = if (node.multiline) 8 else 1,
+        isError = error != null,
+        supportingText = error?.let { message -> { Text(message) } },
         shape = MaterialTheme.shapes.medium,
         textStyle = MaterialTheme.typography.bodyLarge,
         keyboardOptions = KeyboardOptions(
@@ -779,8 +956,13 @@ private fun PluginMetricsView(data: PluginDataResult?) {
             }
             Text(
                 text = hero.value,
-                style = MaterialTheme.typography.headlineLarge.merge(LifeHubType.tabularNumbers),
+                style = MaterialTheme.typography.displaySmall.merge(LifeHubType.metricHero),
                 fontWeight = FontWeight.SemiBold,
+                color = if (hero.tone == PluginDataTone.NEUTRAL) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    hero.tone.metricColor()
+                },
             )
             if (rest.isNotEmpty()) {
                 BoxWithConstraints {
@@ -818,26 +1000,26 @@ private fun MetricTile(
 ) {
     Surface(
         modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column(
             modifier = Modifier.padding(
                 horizontal = LifeHubSpacing.md,
-                vertical = LifeHubSpacing.sm,
+                vertical = LifeHubSpacing.md,
             ),
             verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
         ) {
             Text(
                 text = metric.label,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = metric.value,
-                style = MaterialTheme.typography.titleSmall.merge(LifeHubType.tabularNumbers),
+                style = MaterialTheme.typography.titleMedium.merge(LifeHubType.tabularNumbers),
                 fontWeight = FontWeight.SemiBold,
                 color = if (metric.tone == PluginDataTone.NEUTRAL) {
                     MaterialTheme.colorScheme.onSurface
@@ -856,6 +1038,7 @@ private fun MetricTile(
                         .clip(CircleShape),
                 ) {
                     val fraction = consumed.coerceIn(0f, 1f)
+                    val percent = (fraction * 100).roundToInt()
                     val red = LocalLifeHubSemanticColors.current.negative
                     val green = LocalLifeHubSemanticColors.current.positive
                     // 交界处每侧最多 4dp 的渐变带；进度贴近两端时自动收窄。
@@ -889,7 +1072,11 @@ private fun MetricTile(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(brush),
+                            .background(brush)
+                            .semantics {
+                                progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                                contentDescription = "${metric.label} 已用 $percent%"
+                            },
                     )
                 }
             } ?: metric.ratio?.let { ratio ->
@@ -914,7 +1101,7 @@ private fun PluginDataTone.metricColor(): Color = when (this) {
     PluginDataTone.NEUTRAL -> MaterialTheme.colorScheme.primary
 }
 
-/** 插件页面统一卡片：Expressive 非对称大圆角、低层表面、无描边与阴影。 */
+/** 插件页面统一卡片：Expressive 非对称大圆角、抬一级的表面色、细描边与极轻阴影。 */
 @Composable
 private fun PluginCard(
     modifier: Modifier = Modifier,
@@ -924,13 +1111,13 @@ private fun PluginCard(
         modifier = modifier.fillMaxWidth(),
         shape = LifeHubExpressiveShapes.tool,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ),
         border = BorderStroke(
             1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = LifeHubElevation.card),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         content()
     }
@@ -950,6 +1137,25 @@ private fun EmptyStateIllustration(size: Dp = 112.dp) {
             contentDescription = null,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
+        )
+    }
+}
+
+/** 错误态图形：与空态插画区分开，用错误容器色承载，避免「没数据」和「加载失败」看起来一样。 */
+@Composable
+private fun ErrorStateBadge(size: Dp = 96.dp) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(LifeHubExpressiveShapes.badge)
+            .background(MaterialTheme.colorScheme.errorContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_refresh),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.size(size / 2.4f),
         )
     }
 }
@@ -2730,6 +2936,7 @@ private fun PluginRecordListView(
     node: PluginNode.RecordList,
     data: PluginDataResult?,
     onTrigger: (PluginAction) -> Unit,
+    onLoadMore: ((Int) -> Unit)? = null,
 ) {
     if (data == null) {
         Row(
@@ -2753,6 +2960,7 @@ private fun PluginRecordListView(
     }
 
     if (data.items.isEmpty()) {
+        val onRetry = LocalPluginRefresh.current
         PluginCard {
             Column(
                 modifier = Modifier
@@ -2761,7 +2969,11 @@ private fun PluginRecordListView(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm),
             ) {
-                EmptyStateIllustration(size = 96.dp)
+                if (data.isError) {
+                    ErrorStateBadge(size = 96.dp)
+                } else {
+                    EmptyStateIllustration(size = 96.dp)
+                }
                 Text(
                     text = data.emptyTitle.ifBlank { node.emptyTitle },
                     style = MaterialTheme.typography.titleMedium,
@@ -2776,10 +2988,17 @@ private fun PluginRecordListView(
                         textAlign = TextAlign.Center,
                     )
                 }
-                node.emptyActionLabel?.takeIf { it.isNotBlank() }?.let { label ->
-                    node.emptyAction?.let { action ->
-                        Button(onClick = { onTrigger(action) }) {
-                            Text(label)
+                if (data.isError) {
+                    // 加载失败时给出明确的重试入口，而不是只留一句错误文案。
+                    FilledTonalButton(onClick = { onRetry(PluginRefreshRequest.ALL) }) {
+                        Text(stringResource(R.string.renderer_retry))
+                    }
+                } else {
+                    node.emptyActionLabel?.takeIf { it.isNotBlank() }?.let { label ->
+                        node.emptyAction?.let { action ->
+                            Button(onClick = { onTrigger(action) }) {
+                                Text(label)
+                            }
                         }
                     }
                 }
@@ -2794,7 +3013,7 @@ private fun PluginRecordListView(
     }
 
     val collapsible = node.collapsedCount > 0 && data.items.size > node.collapsedCount
-    var expanded by remember(node.sourceId, data.items.size, node.collapsedCount) {
+    var expanded by remember(node.sourceId, node.collapsedCount) {
         mutableStateOf(false)
     }
     val visibleItems = if (collapsible && !expanded) {
@@ -2874,14 +3093,25 @@ private fun PluginRecordListView(
                     Spacer(Modifier.width(LifeHubSpacing.xs))
                     Text(
                         text = if (expanded) {
-                            "收起"
+                            stringResource(R.string.renderer_collapse)
                         } else {
-                            "展开其余 ${data.items.size - node.collapsedCount} 个"
+                            stringResource(
+                                R.string.renderer_expand_rest,
+                                data.items.size - node.collapsedCount,
+                            )
                         },
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
+            }
+        }
+        onLoadMore?.let { loadMore ->
+            FilledTonalButton(
+                onClick = { loadMore(data.items.size) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(node.loadMoreLabel)
             }
         }
     }
@@ -3276,15 +3506,29 @@ private fun RecordRowContent(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (item.leadingText.isNotBlank()) {
+            // 分类色块跟着金额语义走：支出偏红、收入偏绿，一眼能分出收支方向。
+            val badgeContainer = when {
+                dimmed -> MaterialTheme.colorScheme.surfaceVariant
+                item.tone == PluginDataTone.NEGATIVE -> MaterialTheme.colorScheme.errorContainer
+                item.tone == PluginDataTone.POSITIVE ->
+                    MaterialTheme.colorScheme.tertiaryContainer
+
+                else -> MaterialTheme.colorScheme.primaryContainer
+            }
+            val badgeContent = when {
+                dimmed -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                item.tone == PluginDataTone.NEGATIVE -> MaterialTheme.colorScheme.onErrorContainer
+                item.tone == PluginDataTone.POSITIVE ->
+                    MaterialTheme.colorScheme.onTertiaryContainer
+
+                else -> MaterialTheme.colorScheme.onPrimaryContainer
+            }
             Surface(
                 shape = LifeHubExpressiveShapes.badge,
-                color = if (dimmed) {
-                    MaterialTheme.colorScheme.surfaceVariant
-                } else {
-                    MaterialTheme.colorScheme.primaryContainer
-                },
+                color = badgeContainer,
+                contentColor = badgeContent,
                 modifier = Modifier
-                    .size(if (item.roomy) 48.dp else 40.dp)
+                    .size(if (item.roomy) 52.dp else LifeHubSizes.rowLeading)
                     .clip(LifeHubExpressiveShapes.badge)
                     .then(
                         if (leadingAction != null) {
@@ -3304,11 +3548,7 @@ private fun RecordRowContent(
                         } else {
                             MaterialTheme.typography.titleMedium
                         },
-                        color = if (dimmed) {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                        } else {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        },
+                        color = badgeContent,
                     )
                 }
             }
@@ -3349,9 +3589,7 @@ private fun RecordRowContent(
         if (item.trailing.isNotBlank()) {
             Text(
                 text = item.trailing,
-                style = MaterialTheme.typography.titleSmall.merge(
-                    LifeHubType.tabularNumbers,
-                ),
+                style = MaterialTheme.typography.titleMedium.merge(LifeHubType.amount),
                 fontWeight = FontWeight.SemiBold,
                 color = trailingColor,
             )
@@ -3479,18 +3717,492 @@ private fun PluginEmptyState(node: PluginNode.Empty) {
     }
 }
 
-private fun PluginPageDocument.collectInputs(): List<PluginNode.Input> = buildList {
-    fun visit(nodes: List<PluginNode>) {
-        nodes.forEach { node ->
-            when (node) {
-                is PluginNode.Input -> add(node)
-                is PluginNode.Section -> visit(node.children)
-                is PluginNode.Row -> visit(node.children)
-                else -> Unit
+/**
+ * v2 声明式分栏：宽屏左右两栏，窄屏按主栏、副栏顺序堆叠。
+ */
+@Composable
+private fun PluginPane(
+    node: PluginNode.Pane,
+    wideLayout: Boolean,
+    content: @Composable (List<PluginNode>) -> Unit,
+) {
+    if (wideLayout) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.xl),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(
+                modifier = Modifier.weight(node.primaryWeight),
+                verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.md),
+            ) {
+                content(node.primary)
+            }
+            Column(
+                modifier = Modifier.weight(1f - node.primaryWeight),
+                verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.lg),
+            ) {
+                content(node.secondary)
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.lg),
+        ) {
+            content(node.primary)
+            content(node.secondary)
+        }
+    }
+}
+
+/** v2 数据源驱动的卡片网格。 */
+@Composable
+private fun PluginCardListView(
+    node: PluginNode.CardList,
+    data: PluginDataResult?,
+    onTrigger: (PluginAction) -> Unit,
+    onLoadMore: ((Int) -> Unit)? = null,
+) {
+    if (data == null) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = LifeHubSpacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+            Text(
+                text = stringResource(R.string.renderer_loading),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+
+    if (data.items.isEmpty()) {
+        val onRetry = LocalPluginRefresh.current
+        PluginCard {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(LifeHubSpacing.xxl),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm),
+            ) {
+                if (data.isError) {
+                    ErrorStateBadge(size = 96.dp)
+                } else {
+                    EmptyStateIllustration(size = 96.dp)
+                }
+                Text(
+                    text = data.emptyTitle.ifBlank { node.emptyTitle },
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                )
+                val message = data.emptyMessage.ifBlank { node.emptyMessage }
+                if (message.isNotBlank()) {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                if (data.isError) {
+                    FilledTonalButton(onClick = { onRetry(PluginRefreshRequest.ALL) }) {
+                        Text(stringResource(R.string.renderer_retry))
+                    }
+                } else {
+                    node.emptyActionLabel?.takeIf { it.isNotBlank() }?.let { label ->
+                        node.emptyAction?.let { action ->
+                            Button(onClick = { onTrigger(action) }) { Text(label) }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val collapsible = node.collapsedCount > 0 && data.items.size > node.collapsedCount
+    var expanded by remember(node.sourceId, node.collapsedCount) {
+        mutableStateOf(false)
+    }
+    val visibleItems = if (collapsible && !expanded) {
+        data.items.take(node.collapsedCount)
+    } else {
+        data.items
+    }
+    val desiredColumns = if (LocalPluginWideLayout.current) {
+        (node.columns + 1).coerceAtMost(PluginCardColumnsMax)
+    } else {
+        node.columns
+    }
+    // 列数不超过实际条目数：只有一张卡片时占满整行，避免被补位挤成半宽而放不下徽标与进度。
+    val columns = minOf(desiredColumns, visibleItems.size).coerceAtLeast(1)
+
+    Column(verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.md)) {
+        visibleItems.chunked(columns).forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.md),
+                verticalAlignment = Alignment.Top,
+            ) {
+                rowItems.forEach { item ->
+                    Box(modifier = Modifier.weight(1f)) {
+                        PluginCardItem(item = item, onTrigger = onTrigger)
+                    }
+                }
+                // 末行不足时补空位，保证卡片等宽。
+                repeat(columns - rowItems.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+        if (collapsible) {
+            FilledTonalButton(
+                onClick = { expanded = !expanded },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    if (expanded) {
+                        stringResource(R.string.renderer_collapse)
+                    } else {
+                        stringResource(
+                            R.string.renderer_expand_rest,
+                            data.items.size - node.collapsedCount,
+                        )
+                    },
+                )
+            }
+        }
+        onLoadMore?.let { loadMore ->
+            FilledTonalButton(
+                onClick = { loadMore(data.items.size) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(node.loadMoreLabel)
             }
         }
     }
-    visit(nodes)
+}
+
+private const val PluginCardColumnsMax = 4
+
+@Composable
+private fun PluginCardItem(
+    item: PluginDataItem,
+    onTrigger: (PluginAction) -> Unit,
+) {
+    val clickAction = item.clickAction ?: item.actions.firstOrNull { it.action is PluginAction.Navigate }?.action
+    PluginCard(
+        modifier = if (clickAction != null) {
+            Modifier.clickable { onTrigger(clickAction) }
+        } else {
+            Modifier
+        },
+    ) {
+        Column(
+            modifier = Modifier.padding(LifeHubSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (item.leadingText.isNotBlank()) {
+                    Text(
+                        text = item.leadingText,
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    Spacer(Modifier.width(LifeHubSpacing.sm))
+                }
+                Text(
+                    text = item.title,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = item.titleMaxLines,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (item.badge.isNotBlank()) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ) {
+                        Text(
+                            text = item.badge,
+                            modifier = Modifier.padding(
+                                horizontal = LifeHubSpacing.sm,
+                                vertical = 2.dp,
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                }
+            }
+            if (item.subtitle.isNotBlank()) {
+                Text(
+                    text = item.subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = item.subtitleMaxLines,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (item.footer.isNotBlank()) {
+                Text(
+                    text = item.footer,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            item.progress?.let { progress ->
+                val progressText = item.progressLabel.ifBlank {
+                    "已用 ${(progress * 100).roundToInt()}%"
+                }
+                LinearProgressIndicator(
+                    progress = { progress.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics {
+                            contentDescription = "${item.title} $progressText"
+                        },
+                )
+                if (item.progressLabel.isNotBlank()) {
+                    Text(
+                        text = item.progressLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (item.trailing.isNotBlank()) {
+                Text(
+                    text = item.trailing,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = item.tone.metricColor(),
+                )
+            }
+            if (item.actions.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm)) {
+                    item.actions.take(PluginDataLimits.MAX_ACTIONS_PER_ITEM).forEach { action ->
+                        TextButton(onClick = { onTrigger(action.action) }) {
+                            Text(action.label)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PluginSwitchField(
+    node: PluginNode.Switch,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = LifeHubSpacing.xs),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = node.label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun PluginSliderField(
+    node: PluginNode.Slider,
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(text = node.label, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = formatSliderValue(value, node.step) + node.unit,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Slider(
+            value = value.coerceIn(node.min, node.max),
+            onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
+            valueRange = node.min..node.max,
+            steps = sliderSteps(node.min, node.max, node.step),
+        )
+    }
+}
+
+private fun sliderSteps(min: Float, max: Float, step: Float): Int {
+    if (step <= 0f || max <= min) return 0
+    val count = ((max - min) / step).toInt() - 1
+    return count.coerceIn(0, 100)
+}
+
+private fun formatSliderValue(value: Float, step: Float): String =
+    if (step >= 1f) value.roundToInt().toString() else String.format(Locale.US, "%.2f", value)
+
+@Composable
+private fun PluginBannerView(
+    node: PluginNode.Banner,
+    onTrigger: (PluginAction) -> Unit,
+) {
+    val semantic = LocalLifeHubSemanticColors.current
+    val accent = when (node.tone) {
+        PluginBannerTone.INFO -> semantic.info
+        PluginBannerTone.SUCCESS -> semantic.positive
+        PluginBannerTone.WARNING -> semantic.warning
+        PluginBannerTone.DANGER -> semantic.negative
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.4f)),
+    ) {
+        Column(
+            modifier = Modifier.padding(LifeHubSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
+        ) {
+            Text(
+                text = node.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = accent,
+            )
+            if (node.message.isNotBlank()) {
+                Text(
+                    text = node.message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            node.actionLabel?.takeIf { it.isNotBlank() }?.let { label ->
+                node.action?.let { action ->
+                    TextButton(onClick = { onTrigger(action) }) { Text(label) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PluginKeyValueView(items: List<PluginKeyValueItem>) {
+    PluginCard {
+        Column(modifier = Modifier.padding(LifeHubSpacing.lg)) {
+            items.forEachIndexed { index, item ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = LifeHubSpacing.sm),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = item.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = item.value,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.End,
+                    )
+                }
+                if (index != items.lastIndex) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PluginProgressView(node: PluginNode.Progress) {
+    Column(verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs)) {
+        if (node.label.isNotBlank() || node.valueLabel.isNotBlank()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(text = node.label, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = node.valueLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = node.tone.metricColor(),
+                )
+            }
+        }
+        LinearProgressIndicator(
+            progress = { node.value.coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth(),
+            color = node.tone.metricColor(),
+        )
+    }
+}
+
+@Composable
+private fun PluginTabsField(
+    node: PluginNode.Tabs,
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    val current = selected.ifBlank { node.defaultValue ?: node.options.firstOrNull()?.value.orEmpty() }
+    ScrollableTabRow(
+        selectedTabIndex = node.options.indexOfFirst { it.value == current }.coerceAtLeast(0),
+        edgePadding = 0.dp,
+    ) {
+        node.options.forEach { option ->
+            Tab(
+                selected = option.value == current,
+                onClick = { onSelect(option.value) },
+                text = { Text(option.label) },
+            )
+        }
+    }
+}
+
+/** 校验失败时返回内联错误文案；通过时返回 null。 */
+private fun PluginInputValidation.failureMessage(value: String): String? {
+    if (value.isBlank()) return null
+    val number = value.toDoubleOrNull()
+    min?.let { minValue ->
+        if (number == null || number < minValue) {
+            return message.ifBlank { "不能小于 $minValue" }
+        }
+    }
+    max?.let { maxValue ->
+        if (number == null || number > maxValue) {
+            return message.ifBlank { "不能大于 $maxValue" }
+        }
+    }
+    minLength?.let { if (value.length < it) return message.ifBlank { "至少需要 $it 个字符" } }
+    maxLength?.let { if (value.length > it) return message.ifBlank { "最多 $it 个字符" } }
+    pattern?.let { regex ->
+        if (PluginPatternSafety.rejectionReason(regex) != null) {
+            return message.ifBlank { "校验规则不安全，请联系插件作者" }
+        }
+        if (!Regex(regex).matches(value)) {
+            return message.ifBlank { "格式不正确" }
+        }
+    }
+    return null
 }
 
 internal fun PluginPageDocument.collectChipOptions(): Map<String, Set<String>> = buildMap {
@@ -3500,39 +4212,19 @@ internal fun PluginPageDocument.collectChipOptions(): Map<String, Set<String>> =
                 is PluginNode.Chips -> put(node.id, node.options.map { it.value }.toSet())
                 is PluginNode.Segmented -> put(node.id, node.options.map { it.value }.toSet())
                 is PluginNode.Selector -> put(node.id, node.options.map { it.value }.toSet())
+                is PluginNode.Tabs -> put(node.id, node.options.map { it.value }.toSet())
                 is PluginNode.Rating -> put(
                     node.id,
                     (0..node.max).map { it.toString() }.toSet(),
                 )
                 is PluginNode.Section -> visit(node.children)
                 is PluginNode.Row -> visit(node.children)
-                else -> Unit
-            }
-        }
-    }
-    visit(nodes)
-}
-
-private fun PluginPageDocument.collectFieldIds(): List<String> = buildList {
-    fun visit(nodes: List<PluginNode>) {
-        nodes.forEach { node ->
-            when (node) {
-                is PluginNode.Input -> add(node.id)
-                is PluginNode.Chips -> add(node.id)
-                is PluginNode.Segmented -> add(node.id)
-                is PluginNode.DatePicker -> add(node.id)
-                is PluginNode.IconGrid -> {
-                    add(node.selectedInputId)
-                    add(node.iconInputId)
+                is PluginNode.When -> visit(node.children)
+                is PluginNode.Pane -> {
+                    visit(node.primary)
+                    visit(node.secondary)
                 }
-                is PluginNode.Selector -> add(node.id)
-                is PluginNode.Rating -> add(node.id)
-                is PluginNode.DateStrip -> add(node.id)
-                is PluginNode.DateWheel -> add(node.id)
-                is PluginNode.EmojiPicker -> add(node.id)
-                is PluginNode.PeriodNav -> add(node.anchorId)
-                is PluginNode.Section -> visit(node.children)
-                is PluginNode.Row -> visit(node.children)
+
                 else -> Unit
             }
         }
@@ -3550,14 +4242,27 @@ private fun PluginPageDocument.defaultFieldValues(): Map<String, String> = build
                     put(node.id, LocalDate.now().toString())
                 }
                 is PluginNode.Selector -> node.defaultValue?.let { put(node.id, it) }
+                is PluginNode.Tabs -> (node.defaultValue ?: node.options.firstOrNull()?.value)
+                    ?.let { put(node.id, it) }
                 is PluginNode.Rating -> node.defaultValue?.let { put(node.id, it) }
                 is PluginNode.EmojiPicker -> node.defaultValue?.let { put(node.id, it) }
+                is PluginNode.Switch -> put(node.id, node.defaultValue.toString())
+                is PluginNode.Slider -> put(
+                    node.id,
+                    formatSliderValue(node.defaultValue ?: node.min, node.step),
+                )
                 is PluginNode.DateStrip -> if (node.defaultToday) {
                     put(node.id, LocalDate.now().toString())
                 }
                 is PluginNode.PeriodNav -> put(node.anchorId, LocalDate.now().toString())
                 is PluginNode.Section -> visit(node.children)
                 is PluginNode.Row -> visit(node.children)
+                is PluginNode.When -> visit(node.children)
+                is PluginNode.Pane -> {
+                    visit(node.primary)
+                    visit(node.secondary)
+                }
+
                 else -> Unit
             }
         }

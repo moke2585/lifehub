@@ -268,7 +268,7 @@ private fun PluginShell(
     onReinstallPlugin: (String) -> Unit,
     onUninstallPlugin: (String) -> Unit,
     onDeletePluginData: suspend (String) -> String,
-    onLoadData: suspend (String, String, String, Map<String, String>) -> PluginDataResult,
+    onLoadData: suspend (String, String, String, Map<String, String>, Int) -> PluginDataResult,
     onStandaloneChange: (String, Boolean) -> Unit,
     grantedCapabilities: (String) -> Set<String>,
     onImportPlugin: () -> Unit,
@@ -414,6 +414,7 @@ private fun PluginShell(
                         onRetryApkDiscovery = onRetryApkDiscovery,
                         marketOpen = marketOpen,
                         onCloseMarket = { marketOpen = false },
+                        onOpenMarket = { marketOpen = true },
                         backupOpen = backupOpen,
                         onCloseBackup = { backupOpen = false },
                         onOpenDrawer = { scope.launch { drawerState.open() } },
@@ -427,8 +428,8 @@ private fun PluginShell(
                             startParams = emptyMap(),
                             onExit = { selectedTabId = HOME_TAB },
                             onAction = onAction,
-                            onLoadData = { pageId, sourceId, params ->
-                                onLoadData(plugin.pluginId, pageId, sourceId, params)
+                            onLoadData = { pageId, sourceId, params, offset ->
+                                onLoadData(plugin.pluginId, pageId, sourceId, params, offset)
                             },
                         )
                     }
@@ -495,13 +496,14 @@ private fun PluginRoutes(
     onReinstallPlugin: (String) -> Unit,
     onUninstallPlugin: (String) -> Unit,
     onDeletePluginData: suspend (String) -> String,
-    onLoadData: suspend (String, String, String, Map<String, String>) -> PluginDataResult,
+    onLoadData: suspend (String, String, String, Map<String, String>, Int) -> PluginDataResult,
     onStandaloneChange: (String, Boolean) -> Unit,
     grantedCapabilities: (String) -> Set<String>,
     apkLaunchBlocks: List<ApkLaunchBlock>,
     onRetryApkDiscovery: () -> Unit,
     marketOpen: Boolean,
     onCloseMarket: () -> Unit,
+    onOpenMarket: () -> Unit,
     backupOpen: Boolean,
     onCloseBackup: () -> Unit,
     onOpenDrawer: () -> Unit,
@@ -694,7 +696,7 @@ private fun PluginRoutes(
                         searchScopeId = ""
                     },
                     loadData = { pluginId, sourceId, params ->
-                        onLoadData(pluginId, "search", sourceId, params)
+                        onLoadData(pluginId, "search", sourceId, params, 0)
                     },
                     onOpenPlugin = { pluginId ->
                         recordRecentPlugin(pluginId)
@@ -733,8 +735,8 @@ private fun PluginRoutes(
                         startParams = target.startParams,
                         onExit = exitPage,
                         onAction = onAction,
-                        onLoadData = { currentPageId, sourceId, params ->
-                            onLoadData(targetPlugin.pluginId, currentPageId, sourceId, params)
+                        onLoadData = { currentPageId, sourceId, params, offset ->
+                            onLoadData(targetPlugin.pluginId, currentPageId, sourceId, params, offset)
                         },
                     )
                 }
@@ -782,8 +784,7 @@ private fun PluginRoutes(
             AppRouteKind.Home -> HomeScreen(
                 state = PluginRegistryState.Ready(plugins),
                 quarantinedIds = quarantinedIds,
-                onPluginClick = { pluginId -> selectedPluginId = pluginId },
-                onPluginOpen = { pluginId ->
+                onPluginClick = { pluginId -> selectedPluginId = pluginId },                onPluginOpen = { pluginId ->
                     recordRecentPlugin(pluginId)
                     pageStartId = null
                     pageStartParams = emptyMap()
@@ -802,11 +803,12 @@ private fun PluginRoutes(
                     pagePluginId = pluginId
                 },
                 loadWidgetData = { pluginId, sourceId, params ->
-                    onLoadData(pluginId, "home", sourceId, params)
+                    onLoadData(pluginId, "home", sourceId, params, 0)
                 },
                 onPluginToggle = requestToggle,
                 onPluginReinstall = onReinstallPlugin,
                 onOpenSearch = { searchOpen = true },
+                onOpenMarket = onOpenMarket,
                 recentPluginIds = recentPluginIds,
                 apkLaunchBlocks = apkLaunchBlocks,
                 onRetryApkDiscovery = onRetryApkDiscovery,
@@ -835,7 +837,7 @@ private fun PluginPageHost(
     startParams: Map<String, String>,
     onExit: () -> Unit,
     onAction: suspend (PluginActionRequest) -> PluginActionResult,
-    onLoadData: suspend (String, String, Map<String, String>) -> PluginDataResult,
+    onLoadData: suspend (String, String, Map<String, String>, Int) -> PluginDataResult,
 ) {
     val stack = remember(plugin.pluginId, startPageId, startParams) {
         mutableStateListOf(PageRoute(startPageId, startParams))
@@ -1116,7 +1118,7 @@ private fun PluginPagePane(
     onBack: () -> Unit,
     onAction: suspend (PluginActionRequest) -> PluginActionResult,
     onNavigate: (String, Map<String, String>) -> Unit,
-    onLoadData: suspend (String, String, Map<String, String>) -> PluginDataResult,
+    onLoadData: suspend (String, String, Map<String, String>, Int) -> PluginDataResult,
     scrollStates: MutableMap<String, ScrollState>,
     dataCache: MutableMap<String, Map<String, PluginDataResult>>,
     wideLayout: Boolean?,
@@ -1131,7 +1133,7 @@ private fun PluginPagePane(
         onBack = onBack,
         onAction = onAction,
         onNavigate = onNavigate,
-        loadData = { sourceId -> onLoadData(route.pageId, sourceId, route.params) },
+        loadData = { sourceId, offset -> onLoadData(route.pageId, sourceId, route.params, offset) },
         scrollState = scrollStates.getOrPut(key) { ScrollState(0) },
         initialPageData = dataCache[key].orEmpty(),
         onPageDataChange = { data -> dataCache[key] = data },

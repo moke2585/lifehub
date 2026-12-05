@@ -139,6 +139,7 @@ fun HomeScreen(
     apkLaunchBlocks: List<ApkLaunchBlock> = emptyList(),
     onRetryApkDiscovery: () -> Unit = {},
     onOpenDrawer: (() -> Unit)? = null,
+    onOpenMarket: (() -> Unit)? = null,
 ) {
     Scaffold(
         modifier = modifier,
@@ -188,6 +189,7 @@ fun HomeScreen(
                 recentPluginIds = recentPluginIds,
                 apkLaunchBlocks = apkLaunchBlocks,
                 onRetryApkDiscovery = onRetryApkDiscovery,
+                onOpenMarket = onOpenMarket,
                 modifier = contentModifier,
             )
         }
@@ -562,6 +564,7 @@ private fun PluginHomeContent(
     recentPluginIds: List<String> = emptyList(),
     apkLaunchBlocks: List<ApkLaunchBlock> = emptyList(),
     onRetryApkDiscovery: () -> Unit = {},
+    onOpenMarket: (() -> Unit)? = null,
 ) {
     val groups = remember(plugins) { groupPluginsForHome(plugins) }
     val context = LocalContext.current
@@ -803,6 +806,13 @@ private fun PluginHomeContent(
                         SectionHeader(
                             title = stringResource(R.string.home_section_available),
                             count = groups.available.size,
+                            trailing = onOpenMarket?.let {
+                                {
+                                    TextButton(onClick = it) {
+                                        Text(stringResource(R.string.home_browse_market))
+                                    }
+                                }
+                            },
                         )
                     }
                     itemsIndexed(
@@ -1096,21 +1106,21 @@ private fun HomeHero(
                     }
                     Text(
                         text = stringResource(R.string.home_header_title),
-                        style = MaterialTheme.typography.displaySmall,
+                        style = MaterialTheme.typography.displayMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.76f),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
                     )
                 }
                 if (showArt) {
                     Box(
                         modifier = Modifier
                             .padding(start = LifeHubSpacing.lg)
-                            .size(132.dp)
-                            .clip(CircleShape)
+                            .size(LifeHubSizes.heroArt)
+                            .clip(LifeHubExpressiveShapes.badge)
                             .background(Color(0xFFFBF6E4)),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -1222,143 +1232,154 @@ private fun PluginHomeCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onDetails),
+            // 卡片本身就是主入口：能打开就直接进插件，详情与停用等次要操作收进右上角菜单。
+            .clickable(onClick = if (descriptor.isOpenable) onOpen else onDetails),
         shape = LifeHubExpressiveShapes.tool,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
         ),
         border = BorderStroke(
             1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
-        Row(
+        Column(
             modifier = Modifier.padding(20.dp),
-            verticalAlignment = Alignment.Top,
+            verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.md),
         ) {
-            PluginIconBadge(icon = manifest?.icon)
-            Spacer(modifier = Modifier.width(LifeHubSpacing.md))
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
-            ) {
-                Text(
-                    text = descriptor.displayName,
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = versionLine,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (quarantined) {
+            // 顶部：图标徽章撑起视觉重心，状态与次要操作收在右侧。
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PluginIconBadge(icon = manifest?.icon)
+                Spacer(modifier = Modifier.width(LifeHubSpacing.md))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
+                ) {
                     Text(
-                        text = stringResource(R.string.home_quarantined_message),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
+                        text = descriptor.displayName,
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = versionLine,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = LifeHubSpacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PluginStatusLabel(descriptor.status)
-                    if (pinned) {
-                        Spacer(modifier = Modifier.width(LifeHubSpacing.sm))
-                        Text(
-                            text = stringResource(R.string.home_pinned),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
-                    PluginPrimaryAction(
-                        descriptor = descriptor,
-                        quarantined = quarantined,
-                        onOpen = onOpen,
-                        onEnable = { onToggle(true) },
-                        onReinstall = onReinstall,
-                        onDetails = onDetails,
-                    )
-                    val quickCreate = manifest?.quickCreate
-                    if (descriptor.status == PluginStatus.ENABLED && quickCreate != null) {
+                if (descriptor.status == PluginStatus.ENABLED) {
+                    Box {
                         IconButton(
-                            onClick = onQuickCreate,
+                            onClick = { menuExpanded = true },
                             modifier = Modifier.size(LifeHubSizes.touchTarget),
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_add),
-                                contentDescription = quickCreate.label,
-                                tint = MaterialTheme.colorScheme.primary,
+                                painter = painterResource(R.drawable.ic_more_vert),
+                                contentDescription = stringResource(
+                                    R.string.home_more_actions,
+                                    descriptor.displayName,
+                                ),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(LifeHubSizes.iconSmall),
                             )
                         }
-                    }
-                    if (descriptor.status == PluginStatus.ENABLED) {
-                        Box {
-                            IconButton(
-                                onClick = { menuExpanded = true },
-                                modifier = Modifier.size(LifeHubSizes.touchTarget),
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_more_vert),
-                                    contentDescription = stringResource(
-                                        R.string.home_more_actions,
-                                        descriptor.displayName,
-                                    ),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(LifeHubSizes.iconSmall),
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = menuExpanded,
-                                onDismissRequest = { menuExpanded = false },
-                            ) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            stringResource(
-                                                if (pinned) {
-                                                    R.string.home_action_unpin
-                                                } else {
-                                                    R.string.home_action_pin
-                                                },
-                                            ),
-                                        )
-                                    },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onTogglePin()
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.home_action_details)) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onDetails()
-                                    },
-                                )
-                                if (descriptor.canToggle) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.home_action_disable)) },
-                                        onClick = {
-                                            menuExpanded = false
-                                            onToggle(false)
-                                        },
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        stringResource(
+                                            if (pinned) {
+                                                R.string.home_action_unpin
+                                            } else {
+                                                R.string.home_action_pin
+                                            },
+                                        ),
                                     )
-                                }
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onTogglePin()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.home_action_details)) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onDetails()
+                                },
+                            )
+                            if (descriptor.canToggle) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.home_action_disable)) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onToggle(false)
+                                    },
+                                )
                             }
                         }
+                    }
+                }
+            }
+
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                // 固定两行：同一行里的卡片高度一致，不会因为描述长短参差不齐。
+                minLines = 2,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            if (quarantined) {
+                Text(
+                    text = stringResource(R.string.home_quarantined_message),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PluginStatusLabel(descriptor.status)
+                if (pinned) {
+                    Spacer(modifier = Modifier.width(LifeHubSpacing.sm))
+                    Text(
+                        text = stringResource(R.string.home_pinned),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Spacer(modifier = Modifier.weight(1f))
+                PluginPrimaryAction(
+                    descriptor = descriptor,
+                    quarantined = quarantined,
+                    onOpen = onOpen,
+                    onEnable = { onToggle(true) },
+                    onReinstall = onReinstall,
+                    onDetails = onDetails,
+                )
+                val quickCreate = manifest?.quickCreate
+                if (descriptor.status == PluginStatus.ENABLED && quickCreate != null) {
+                    IconButton(
+                        onClick = onQuickCreate,
+                        modifier = Modifier.size(LifeHubSizes.touchTarget),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_add),
+                            contentDescription = quickCreate.label,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(LifeHubSizes.iconSmall),
+                        )
                     }
                 }
             }
@@ -1387,7 +1408,7 @@ private fun PluginIconBadge(icon: String?) {
 
     Box(
         modifier = Modifier
-            .size(52.dp)
+            .size(LifeHubSizes.cardIcon)
             .background(containerColor, LifeHubExpressiveShapes.badge),
         contentAlignment = Alignment.Center,
     ) {
@@ -1395,7 +1416,7 @@ private fun PluginIconBadge(icon: String?) {
             painter = painterResource(pluginIconRes(icon)),
             contentDescription = null,
             tint = contentColor,
-            modifier = Modifier.size(26.dp),
+            modifier = Modifier.size(28.dp),
         )
     }
 }

@@ -12,6 +12,7 @@
     <string name="home_section_today">今日概览</string>
     <string name="home_section_attention">需要处理</string>
     <string name="home_section_available">可启用</string>
+    <string name="home_browse_market">浏览插件市场</string>
     <string name="home_widget_loading">正在加载…</string>
     <string name="home_widget_failed">无法加载</string>
     <string name="home_widget_retry">重试</string>
@@ -168,6 +169,14 @@
     <string name="plugin_detail_sdk">插件 SDK：%1$d</string>
     <string name="plugin_detail_host">宿主要求：%1$d 及以上</string>
     <string name="plugin_detail_data_schema">数据 schema：v%1$d</string>
+    <string name="plugin_detail_version_label">版本</string>
+    <string name="plugin_detail_publisher_label">发布者</string>
+    <string name="plugin_detail_source_label">来源</string>
+    <string name="plugin_detail_sdk_label">插件 SDK</string>
+    <string name="plugin_detail_host_label">宿主要求</string>
+    <string name="plugin_detail_host_value">%1$d 及以上</string>
+    <string name="plugin_detail_data_schema_label">数据 schema</string>
+    <string name="plugin_detail_danger_zone">危险操作</string>
     <string name="plugin_detail_capabilities">能力</string>
     <string name="plugin_detail_no_capabilities">未声明任何能力</string>
     <string name="plugin_detail_issues">问题</string>
@@ -212,9 +221,14 @@
 
     <string name="renderer_required_label">%1$s（必填）</string>
     <string name="renderer_required_missing_prefix">请填写：</string>
+    <string name="renderer_invalid_input_prefix">请检查：</string>
+    <string name="renderer_unknown_node">此内容（%1$s）需要更新宿主后显示</string>
     <string name="renderer_list_empty">暂无内容</string>
     <string name="renderer_loading">加载中…</string>
     <string name="renderer_load_failed">加载失败</string>
+    <string name="renderer_retry">重试</string>
+    <string name="renderer_expand_rest">展开其余 %1$d 个</string>
+    <string name="renderer_collapse">收起</string>
     <string name="renderer_all_dates">全部</string>
     <string name="renderer_today">今天</string>
     <string name="renderer_prev_period">上一周期</string>
@@ -251,6 +265,9 @@
     <string name="market_up_to_date">已是最新</string>
     <string name="market_index_older">索引版本较低</string>
     <string name="market_signer_mismatch">签名不一致</string>
+    <string name="market_signer_mismatch_hint">已安装版本的签名者与索引不一致，宿主不会覆盖安装。请先卸载旧插件再安装。</string>
+    <string name="market_search_placeholder">搜索插件名称或 ID</string>
+    <string name="market_search_empty">没有匹配「%1$s」的插件</string>
     <string name="market_conflict">来源冲突</string>
     <string name="market_not_installed">未安装</string>
     <string name="market_installed_version">已安装 %1$s</string>
