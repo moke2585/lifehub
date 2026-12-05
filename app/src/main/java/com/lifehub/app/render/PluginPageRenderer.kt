@@ -135,6 +135,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
@@ -1039,6 +1040,7 @@ private fun MetricTile(
                 ) {
                     val fraction = consumed.coerceIn(0f, 1f)
                     val percent = (fraction * 100).roundToInt()
+                    val status = if (metric.value.startsWith("-")) "已超支" else "未超支"
                     val red = LocalLifeHubSemanticColors.current.negative
                     val green = LocalLifeHubSemanticColors.current.positive
                     // 交界处每侧最多 4dp 的渐变带；进度贴近两端时自动收窄。
@@ -1075,7 +1077,7 @@ private fun MetricTile(
                             .background(brush)
                             .semantics {
                                 progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
-                                contentDescription = "${metric.label} 已用 $percent%"
+                                contentDescription = "${metric.label} 已用 $percent%，$status"
                             },
                     )
                 }
@@ -3932,10 +3934,14 @@ private fun PluginCardItem(
                     ) {
                         Text(
                             text = item.badge,
-                            modifier = Modifier.padding(
-                                horizontal = LifeHubSpacing.sm,
-                                vertical = 2.dp,
-                            ),
+                            modifier = Modifier
+                                .padding(
+                                    horizontal = LifeHubSpacing.sm,
+                                    vertical = 2.dp,
+                                )
+                                .clearAndSetSemantics {
+                                    contentDescription = "状态：${item.badge}"
+                                },
                             style = MaterialTheme.typography.labelSmall,
                         )
                     }
@@ -4198,7 +4204,11 @@ private fun PluginInputValidation.failureMessage(value: String): String? {
         if (PluginPatternSafety.rejectionReason(regex) != null) {
             return message.ifBlank { "校验规则不安全，请联系插件作者" }
         }
-        if (!Regex(regex).matches(value)) {
+        val matched = PluginPatternSafety.matches(regex, value)
+        if (matched == null) {
+            return message.ifBlank { "校验超时，请简化输入后重试" }
+        }
+        if (!matched) {
             return message.ifBlank { "格式不正确" }
         }
     }

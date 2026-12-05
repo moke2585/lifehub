@@ -595,6 +595,43 @@ object PluginPatternSafety {
         }
         return false
     }
+
+    private class RegexBudgetExceeded : RuntimeException()
+
+    private class StepBudget(var remaining: Int)
+
+    private class BoundedCharSequence(
+        private val text: String,
+        private val budget: StepBudget,
+    ) : CharSequence {
+        override val length: Int get() = text.length
+
+        override fun get(index: Int): Char {
+            if (budget.remaining-- <= 0) throw RegexBudgetExceeded()
+            return text[index]
+        }
+
+        override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =
+            BoundedCharSequence(text.substring(startIndex, endIndex), budget)
+
+        override fun toString(): String = text
+    }
+
+    /**
+     * 带执行步数预算的正则匹配。
+     *
+     * 返回 null 表示超过预算（通常意味着灾难性回溯），调用方应提示校验超时。
+     * 这里通过限制 [CharSequence] 的读取次数中止失控匹配，不需要额外线程。
+     */
+    fun matches(pattern: String, value: String): Boolean? = try {
+        Regex(pattern).matches(
+            BoundedCharSequence(value, StepBudget(MAX_MATCH_STEPS)),
+        )
+    } catch (_: RegexBudgetExceeded) {
+        null
+    }
+
+    private const val MAX_MATCH_STEPS = 100_000
 }
 
 @Serializable

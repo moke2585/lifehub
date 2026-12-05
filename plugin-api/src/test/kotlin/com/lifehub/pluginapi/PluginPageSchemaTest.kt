@@ -1,8 +1,10 @@
 package com.lifehub.pluginapi
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.system.measureTimeMillis
 
 class PluginPageSchemaTest {
 
@@ -495,6 +497,39 @@ class PluginPageSchemaTest {
             ),
         )
         assertTrue(safe.toString(), safe.isEmpty())
+    }
+
+    @Test
+    fun regexMatchAbortsWhenStepBudgetExceeded() {
+        val elapsed = measureTimeMillis {
+            val result = PluginPatternSafety.matches("a+", "a".repeat(200_000))
+            assertNull("超长匹配应在预算内中止", result)
+        }
+        assertTrue("正则预算未及时中止：$elapsed ms", elapsed < 2_000)
+        assertEquals(true, PluginPatternSafety.matches("[a-z]+", "abc"))
+    }
+
+    @Test
+    fun prunesLargeConditionalTreeWithinBudget() {
+        val condition = PluginCondition.Equals("mode", "show")
+        val document = PluginPageDocument(
+            schemaVersion = 2,
+            pageId = "home",
+            title = "首页",
+            nodes = List(400) { index ->
+                PluginNode.When(
+                    condition = condition,
+                    children = listOf(PluginNode.Text("内容$index")),
+                )
+            },
+        )
+
+        assertEquals(400, document.prunedNodes(mapOf("mode" to "show")).size)
+        assertEquals(0, document.prunedNodes(mapOf("mode" to "hide")).size)
+        val elapsed = measureTimeMillis {
+            repeat(20) { document.prunedNodes(mapOf("mode" to "show")) }
+        }
+        assertTrue("条件树裁剪过慢：$elapsed ms", elapsed < 2_000)
     }
 
     @Test
