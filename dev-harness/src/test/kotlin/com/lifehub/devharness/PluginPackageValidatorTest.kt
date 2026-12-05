@@ -84,7 +84,7 @@ class PluginPackageValidatorTest {
     @Test
     fun unsupportedSchemaVersionIsReported() {
         val root = tempRoot()
-        writePackage(root, page = pageJson(schemaVersion = 2))
+        writePackage(root, page = pageJson(schemaVersion = 3))
 
         val report = validator.validate(root)
 
@@ -169,8 +169,93 @@ class PluginPackageValidatorTest {
         assertTrue(report.errors.any { it.message.contains("version") })
     }
 
+    @Test
+    fun dualTrackPagesMustUseMatchingSchemaVersions() {
+        val root = tempRoot()
+        writeDualTrackPackage(
+            root,
+            v1Page = pageJson(schemaVersion = 1),
+            v2Page = pageJson(schemaVersion = 2),
+        )
+
+        val report = validator.validate(root)
+
+        assertTrue(report.errors.toString(), report.errors.isEmpty())
+    }
+
+    @Test
+    fun dualTrackV1PageMustStayAtSchema1() {
+        val root = tempRoot()
+        writeDualTrackPackage(
+            root,
+            v1Page = pageJson(schemaVersion = 2),
+            v2Page = pageJson(schemaVersion = 2),
+        )
+
+        val report = validator.validate(root)
+
+        assertTrue(report.errors.any { it.message.contains("回退页面必须使用 schemaVersion 1") })
+    }
+
+    @Test
+    fun dualTrackV2PageMustUseSchema2() {
+        val root = tempRoot()
+        writeDualTrackPackage(
+            root,
+            v1Page = pageJson(schemaVersion = 1),
+            v2Page = pageJson(schemaVersion = 1),
+        )
+
+        val report = validator.validate(root)
+
+        assertTrue(report.errors.any { it.message.contains("v2 页面必须使用 schemaVersion 2") })
+    }
+
+    @Test
+    fun dualTrackSemanticMismatchIsReported() {
+        val root = tempRoot()
+        writeDualTrackPackage(
+            root,
+            v1Page = pageJson(
+                schemaVersion = 1,
+                nodes = """[{"type":"input","id":"name","label":"名字"}]""",
+            ),
+            v2Page = pageJson(
+                schemaVersion = 2,
+                nodes = """[{"type":"input","id":"other","label":"名字"}]""",
+            ),
+        )
+
+        val report = validator.validate(root)
+
+        assertTrue(report.errors.any { it.message.contains("语义不一致") })
+    }
+
     private fun tempRoot(): File =
         Files.createTempDirectory("dev-harness-test").toFile().also { tempDirs += it }
+
+    private fun writeDualTrackPackage(
+        root: File,
+        v1Page: String,
+        v2Page: String,
+    ) {
+        val dir = File(root, PLUGIN_ID)
+        assertTrue(dir.mkdirs())
+        File(dir, "manifest.json").writeText(
+            manifestJson(
+                pages = """
+                    [{"id":"home","title":"首页",
+                      "file":"pages/home.json","fileV2":"pages-v2/home.json"}]
+                """.trimIndent(),
+            ),
+        )
+        val pages = File(dir, "pages")
+        assertTrue(pages.mkdirs())
+        File(pages, "home.json").writeText(v1Page)
+        val pagesV2 = File(dir, "pages-v2")
+        assertTrue(pagesV2.mkdirs())
+        File(pagesV2, "home.json").writeText(v2Page)
+    }
 
     private fun writePackage(
         root: File,
@@ -208,12 +293,15 @@ class PluginPackageValidatorTest {
         }
     """.trimIndent()
 
-    private fun pageJson(schemaVersion: Int = 1): String = """
+    private fun pageJson(
+        schemaVersion: Int = 1,
+        nodes: String = """[{"type":"text","text":"内容"}]""",
+    ): String = """
         {
           "schemaVersion": $schemaVersion,
           "pageId": "home",
           "title": "首页",
-          "nodes": [{"type":"text","text":"内容"}]
+          "nodes": $nodes
         }
     """.trimIndent()
 

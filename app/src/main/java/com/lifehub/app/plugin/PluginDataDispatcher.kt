@@ -145,6 +145,12 @@ class PluginDataDispatcher(
             require(item.leadingText.length <= PluginDataLimits.MAX_TEXT_LENGTH) { "数据源条目图标文本过长" }
             require(item.groupTitle.length <= PluginDataLimits.MAX_TEXT_LENGTH) { "数据源条目分组标题过长" }
             require(item.groupTotal.length <= PluginDataLimits.MAX_TEXT_LENGTH) { "数据源条目分组总额过长" }
+            require(item.badge.length <= 24) { "数据源条目徽标过长" }
+            val progress = item.progress
+            require(progress == null || (progress.isFinite() && progress in 0f..1f)) {
+                "数据源条目进度必须在 0..1"
+            }
+            require(item.progressLabel.length <= 80) { "数据源条目进度文案过长" }
             require(item.actions.size <= PluginDataLimits.MAX_ACTIONS_PER_ITEM) {
                 "数据源条目动作数量超过上限 ${PluginDataLimits.MAX_ACTIONS_PER_ITEM}"
             }

@@ -8,6 +8,8 @@ import com.lifehub.pluginapi.PluginCapability
 import com.lifehub.pluginapi.PluginManifest
 import com.lifehub.pluginapi.PluginManifestParser
 import com.lifehub.pluginapi.PluginManifestValidator
+import com.lifehub.pluginapi.PluginPageContract
+import com.lifehub.pluginapi.PluginPageDocument
 import com.lifehub.pluginapi.PluginPageParser
 import com.lifehub.pluginapi.PluginPageValidator
 import com.lifehub.pluginapi.PluginPathRules
@@ -196,22 +198,54 @@ class PluginZipImporter(
         files: Map<String, ByteArray>,
     ): String? {
         val pageIds = manifest.pages.map { it.id }.toSet()
-        manifest.pages.forEach { page ->
-            val bytes = files[page.file]
-                ?: return "缺少页面文件：${page.file}"
-            if (bytes.size > PluginSchemaLimits.MAX_PAGE_BYTES) {
-                return "页面 ${page.id} 超过 ${PluginSchemaLimits.MAX_PAGE_BYTES / 1024} KB 上限"
-            }
-            val document = PluginPageParser.parse(String(bytes, Charsets.UTF_8))
-                .getOrElse { error ->
-                    return "页面 ${page.id} JSON 无法解析：${error.message ?: "未知错误"}"
+        manifest.pages.forEach pageLoop@ { page ->
+            // 双轨发布：导入时两条轨道都要校验，避免旧宿主拿到缺失或分叉的回退文件。
+            val pageFiles = listOfNotNull(page.fileV2, page.file).distinct()
+            val documents = mutableMapOf<String, PluginPageDocument>()
+            pageFiles.forEach { pageFile ->
+                val bytes = files[pageFile]
+                    ?: return "缺少页面文件：$pageFile"
+                if (bytes.size > PluginSchemaLimits.MAX_PAGE_BYTES) {
+                    return "页面 ${page.id} 超过 ${PluginSchemaLimits.MAX_PAGE_BYTES / 1024} KB 上限"
                 }
-            val issues = PluginPageValidator.validate(document, page.id, pageIds)
-            if (issues.isNotEmpty()) {
-                return "页面 ${page.id}：" + issues.joinToString("；") { it.message }
+                val document = PluginPageParser.parse(String(bytes, Charsets.UTF_8))
+                    .getOrElse { error ->
+                        return "页面 ${page.id} JSON 无法解析：${error.message ?: "未知错误"}"
+                    }
+                val issues = PluginPageValidator.validate(document, page.id, pageIds)
+                if (issues.isNotEmpty()) {
+                    return "页面 ${page.id}（$pageFile）：" + issues.joinToString("；") { it.message }
+                }
+                documents[pageFile] = document
+            }
+            val v2File = page.fileV2 ?: return@pageLoop
+            val v1 = documents[page.file] ?: return@pageLoop
+            val v2 = documents[v2File] ?: return@pageLoop
+            if (v1.schemaVersion != 1) {
+                return "页面 ${page.id} 的 file 必须使用 schemaVersion 1，当前为 ${v1.schemaVersion}"
+            }
+            if (v2.schemaVersion != 2) {
+                return "页面 ${page.id} 的 fileV2 必须使用 schemaVersion 2，当前为 ${v2.schemaVersion}"
+            }
+            if (PluginPageContract.of(v1) != PluginPageContract.of(v2)) {
+                return "页面 ${page.id} 的 file 与 fileV2 语义不一致："
+                    .plus(contractDifference(v1, v2))
             }
         }
         return null
+    }
+
+    private fun contractDifference(
+        v1: PluginPageDocument,
+        v2: PluginPageDocument,
+    ): String {
+        val first = PluginPageContract.of(v1)
+        val second = PluginPageContract.of(v2)
+        return buildList {
+            if (first.fieldIds != second.fieldIds) add("输入 id 不一致")
+            if (first.dataSourceIds != second.dataSourceIds) add("数据源 id 不一致")
+            if (first.actionRefs != second.actionRefs) add("动作引用不一致")
+        }.joinToString("；").ifBlank { "未知差异" }
     }
 
     private fun existingManifest(pluginId: String): PluginManifest? {

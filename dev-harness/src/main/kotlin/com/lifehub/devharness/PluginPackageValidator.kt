@@ -9,6 +9,8 @@ import com.lifehub.pluginapi.PluginManifest
 import com.lifehub.pluginapi.PluginManifestParser
 import com.lifehub.pluginapi.PluginManifestValidator
 import com.lifehub.pluginapi.PluginNode
+import com.lifehub.pluginapi.PluginPageContract
+import com.lifehub.pluginapi.PluginPageDocument
 import com.lifehub.pluginapi.PluginPageParser
 import com.lifehub.pluginapi.PluginPageValidator
 import com.lifehub.pluginapi.PluginPathRules
@@ -223,38 +225,80 @@ class PluginPackageValidator(
         manifest.search?.sourceId?.takeIf { it.isNotBlank() }?.let { dataSources += it }
 
         manifest.pages.forEach { page ->
-            if (!PluginPathRules.isSafeRelativePath(page.file)) {
-                report(IssueSeverity.ERROR, page.file, "页面文件路径不安全")
-                return@forEach
+            // 双轨发布：v2 与 v1 回退文件都要校验，缺一不可。
+            val pageFiles = listOfNotNull(page.fileV2, page.file).distinct()
+            val documents = mutableMapOf<String, PluginPageDocument>()
+            pageFiles.forEach { pageFile ->
+                if (!PluginPathRules.isSafeRelativePath(pageFile)) {
+                    report(IssueSeverity.ERROR, pageFile, "页面文件路径不安全")
+                    return@forEach
+                }
+                val pageFileOnDisk = File(dir, pageFile)
+                if (!pageFileOnDisk.isFile) {
+                    report(IssueSeverity.ERROR, pageFile, "页面文件不存在")
+                    return@forEach
+                }
+                if (pageFileOnDisk.length() > PluginSchemaLimits.MAX_PAGE_BYTES) {
+                    report(
+                        IssueSeverity.ERROR,
+                        pageFile,
+                        "页面大小 ${pageFileOnDisk.length()} 字节超过上限 ${PluginSchemaLimits.MAX_PAGE_BYTES}",
+                    )
+                    return@forEach
+                }
+                val pageRaw = runCatching { pageFileOnDisk.readText(Charsets.UTF_8) }.getOrElse { error ->
+                    report(IssueSeverity.ERROR, pageFile, "无法读取页面：${error.message}")
+                    return@forEach
+                }
+                val document = PluginPageParser.parse(pageRaw).getOrElse { error ->
+                    report(IssueSeverity.ERROR, pageFile, "页面 JSON 无法解析：${error.message}")
+                    return@forEach
+                }
+                documents[pageFile] = document
+                PluginPageValidator.validate(document, page.id, declaredPageIds).forEach { issue ->
+                    report(IssueSeverity.ERROR, pageFile, "[${issue.code}] ${issue.message}")
+                }
+                val unknown = PluginPageValidator.unknownNodeTypes(document)
+                if (unknown.isNotEmpty()) {
+                    report(
+                        IssueSeverity.WARNING,
+                        pageFile,
+                        "未知节点类型 ${unknown.distinct().joinToString("、")}，宿主会降级为占位提示",
+                    )
+                }
+                if (document.pageId == page.id && pageFile == (page.fileV2 ?: page.file)) {
+                    validPageIds += page.id
+                }
+                collectDependencies(document.nodes, hostActions, dataSources)
             }
-            val pageFile = File(dir, page.file)
-            if (!pageFile.isFile) {
-                report(IssueSeverity.ERROR, page.file, "页面文件不存在")
-                return@forEach
+            val v2File = page.fileV2
+            if (v2File != null) {
+                val v1 = documents[page.file]
+                val v2 = documents[v2File]
+                if (v1 != null && v2 != null) {
+                    if (v1.schemaVersion != 1) {
+                        report(
+                            IssueSeverity.ERROR,
+                            page.file,
+                            "回退页面必须使用 schemaVersion 1，当前为 ${v1.schemaVersion}",
+                        )
+                    }
+                    if (v2.schemaVersion != 2) {
+                        report(
+                            IssueSeverity.ERROR,
+                            v2File,
+                            "v2 页面必须使用 schemaVersion 2，当前为 ${v2.schemaVersion}",
+                        )
+                    }
+                    if (PluginPageContract.of(v1) != PluginPageContract.of(v2)) {
+                        report(
+                            IssueSeverity.ERROR,
+                            v2File,
+                            "file 与 fileV2 语义不一致：" + contractDifference(v1, v2),
+                        )
+                    }
+                }
             }
-            if (pageFile.length() > PluginSchemaLimits.MAX_PAGE_BYTES) {
-                report(
-                    IssueSeverity.ERROR,
-                    page.file,
-                    "页面大小 ${pageFile.length()} 字节超过上限 ${PluginSchemaLimits.MAX_PAGE_BYTES}",
-                )
-                return@forEach
-            }
-            val pageRaw = runCatching { pageFile.readText(Charsets.UTF_8) }.getOrElse { error ->
-                report(IssueSeverity.ERROR, page.file, "无法读取页面：${error.message}")
-                return@forEach
-            }
-            val document = PluginPageParser.parse(pageRaw).getOrElse { error ->
-                report(IssueSeverity.ERROR, page.file, "页面 JSON 无法解析：${error.message}")
-                return@forEach
-            }
-            PluginPageValidator.validate(document, page.id, declaredPageIds).forEach { issue ->
-                report(IssueSeverity.ERROR, page.file, "[${issue.code}] ${issue.message}")
-            }
-            if (document.pageId == page.id) {
-                validPageIds += page.id
-            }
-            collectDependencies(document.nodes, hostActions, dataSources)
         }
 
         val totalBytes = dir.walkTopDown()
@@ -280,6 +324,19 @@ class PluginPackageValidator(
         )
     }
 
+    private fun contractDifference(
+        v1: PluginPageDocument,
+        v2: PluginPageDocument,
+    ): String {
+        val first = PluginPageContract.of(v1)
+        val second = PluginPageContract.of(v2)
+        return buildList {
+            if (first.fieldIds != second.fieldIds) add("输入 id 不一致")
+            if (first.dataSourceIds != second.dataSourceIds) add("数据源 id 不一致")
+            if (first.actionRefs != second.actionRefs) add("动作引用不一致")
+        }.joinToString("；").ifBlank { "未知差异" }
+    }
+
     private fun collectDependencies(
         nodes: List<PluginNode>,
         hostActions: MutableSet<String>,
@@ -288,20 +345,52 @@ class PluginPackageValidator(
         nodes.forEach { node ->
             when (node) {
                 is PluginNode.Section -> collectDependencies(node.children, hostActions, dataSources)
+                is PluginNode.Row -> collectDependencies(node.children, hostActions, dataSources)
+                is PluginNode.When -> collectDependencies(node.children, hostActions, dataSources)
+                is PluginNode.Pane -> {
+                    collectDependencies(node.primary, hostActions, dataSources)
+                    collectDependencies(node.secondary, hostActions, dataSources)
+                }
+
                 is PluginNode.Button -> collectAction(node.action, hostActions)
                 is PluginNode.Input -> node.action?.let { collectAction(it, hostActions) }
                 is PluginNode.DateStrip -> node.action?.let { collectAction(it, hostActions) }
                 is PluginNode.Chips -> node.action?.let { collectAction(it, hostActions) }
                 is PluginNode.Segmented -> node.action?.let { collectAction(it, hostActions) }
+                is PluginNode.Selector -> node.action?.let { collectAction(it, hostActions) }
+                is PluginNode.Tabs -> node.action?.let { collectAction(it, hostActions) }
+                is PluginNode.Switch -> node.action?.let { collectAction(it, hostActions) }
+                is PluginNode.Slider -> node.action?.let { collectAction(it, hostActions) }
+                is PluginNode.Banner -> node.action?.let { collectAction(it, hostActions) }
                 is PluginNode.PeriodNav -> {
                     dataSources += node.sourceId
                     collectAction(node.shiftAction, hostActions)
                 }
 
-                is PluginNode.RecordList -> dataSources += node.sourceId
+                is PluginNode.RecordList -> {
+                    dataSources += node.sourceId
+                    node.emptyAction?.let { collectAction(it, hostActions) }
+                    node.loadMoreAction?.let { collectAction(it, hostActions) }
+                }
+
+                is PluginNode.CardList -> {
+                    dataSources += node.sourceId
+                    node.emptyAction?.let { collectAction(it, hostActions) }
+                    node.loadMoreAction?.let { collectAction(it, hostActions) }
+                }
+
                 is PluginNode.Metrics -> dataSources += node.sourceId
-                is PluginNode.BarChart -> dataSources += node.sourceId
+                is PluginNode.BarChart -> {
+                    dataSources += node.sourceId
+                    node.action?.let { collectAction(it, hostActions) }
+                }
+
                 is PluginNode.DonutChart -> dataSources += node.sourceId
+                is PluginNode.IconGrid -> {
+                    dataSources += node.sourceId
+                    node.manageAction?.let { collectAction(it, hostActions) }
+                }
+
                 is PluginNode.GeoMap -> {
                     dataSources += node.sourceId
                     node.action?.let { collectAction(it, hostActions) }

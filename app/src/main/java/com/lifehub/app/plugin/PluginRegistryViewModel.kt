@@ -188,12 +188,14 @@ class PluginRegistryViewModel(application: Application) : AndroidViewModel(appli
         pageId: String,
         sourceId: String,
         params: Map<String, String>,
+        offset: Int = 0,
     ): PluginDataResult = app.pluginDataDispatcher.load(
         PluginPageDataRequest(
             pluginId = pluginId,
             pageId = pageId,
             sourceId = sourceId,
             params = params,
+            offset = offset,
         ),
     )
 }

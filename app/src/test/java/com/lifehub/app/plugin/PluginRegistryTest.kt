@@ -33,7 +33,7 @@ class PluginRegistryTest {
 
     @Test
     fun invalidPageSchemaIsIncompatible() = runBlocking {
-        val files = validFiles() + ("pages/home.json" to pageJson(schemaVersion = 2))
+        val files = validFiles() + ("pages/home.json" to pageJson(schemaVersion = 3))
         val registry = registry(sourceWithFiles(files))
 
         registry.load()
@@ -44,6 +44,39 @@ class PluginRegistryTest {
             plugin?.issues?.any { it.code == PluginIssueCode.UNSUPPORTED_SCHEMA_VERSION } == true,
         )
         assertTrue(plugin?.pages?.isEmpty() == true)
+    }
+
+    @Test
+    fun fallsBackToV1WhenV2PageIsInvalid() = runBlocking {
+        val files = mapOf(
+            "manifest.json" to manifest(fileV2 = "pages-v2/home.json"),
+            "pages/home.json" to pageJson(),
+            "pages-v2/home.json" to pageJson(schemaVersion = 3),
+        )
+        val registry = registry(sourceWithFiles(files))
+
+        registry.load()
+
+        val plugin = registry.plugin(PLUGIN_ID)
+        assertEquals(PluginStatus.INSTALLED, plugin?.status)
+        assertEquals("首页", plugin?.pages?.get("home")?.title)
+        assertTrue(plugin?.issues?.isEmpty() == true)
+    }
+
+    @Test
+    fun usesValidV2PageWhenAvailable() = runBlocking {
+        val files = mapOf(
+            "manifest.json" to manifest(fileV2 = "pages-v2/home.json"),
+            "pages/home.json" to pageJson(title = "V1 首页"),
+            "pages-v2/home.json" to pageJson(schemaVersion = 2, title = "V2 首页"),
+        )
+        val registry = registry(sourceWithFiles(files))
+
+        registry.load()
+
+        val plugin = registry.plugin(PLUGIN_ID)
+        assertEquals(PluginStatus.INSTALLED, plugin?.status)
+        assertEquals("V2 首页", plugin?.pages?.get("home")?.title)
     }
 
     @Test
@@ -311,11 +344,12 @@ class PluginRegistryTest {
     private fun pageJson(
         pageId: String = "home",
         schemaVersion: Int = 1,
+        title: String = "首页",
     ): String = """
         {
           "schemaVersion": $schemaVersion,
           "pageId": "$pageId",
-          "title": "首页",
+          "title": "$title",
           "nodes": [{"type":"text","text":"内容"}]
         }
     """.trimIndent()
@@ -326,7 +360,14 @@ class PluginRegistryTest {
         pluginSdkVersion: Int = 1,
         entryPage: String = "home",
         capabilities: String = """[{"id":"storage.private","reason":"保存数据"}]""",
-    ): String = """
+        fileV2: String? = null,
+    ): String {
+        val pageEntry = buildString {
+            append("{\"id\":\"home\",\"title\":\"首页\",\"file\":\"pages/home.json\"")
+            if (fileV2 != null) append(",\"fileV2\":\"$fileV2\"")
+            append("}")
+        }
+        return """
         {
           "pluginId": "$pluginId",
           "name": "示例插件",
@@ -337,10 +378,11 @@ class PluginRegistryTest {
           "pluginSdkVersion": $pluginSdkVersion,
           "capabilities": $capabilities,
           "entryPage": "$entryPage",
-          "pages": [{"id":"home","title":"首页","file":"pages/home.json"}],
+          "pages": [$pageEntry],
           "dataSchemaVersion": 1
         }
-    """.trimIndent()
+        """.trimIndent()
+    }
 
     private companion object {
         const val PLUGIN_ID = "com.lifehub.plugin.hello"

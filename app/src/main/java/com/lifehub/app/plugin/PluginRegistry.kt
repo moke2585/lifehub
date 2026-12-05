@@ -8,6 +8,7 @@ import com.lifehub.pluginapi.PluginLifecycleEvent
 import com.lifehub.pluginapi.PluginLifecycleHandler
 import com.lifehub.pluginapi.PluginManifestParser
 import com.lifehub.pluginapi.PluginManifestValidator
+import com.lifehub.pluginapi.PluginPageContract
 import com.lifehub.pluginapi.PluginPageDocument
 import com.lifehub.pluginapi.PluginPageParser
 import com.lifehub.pluginapi.PluginPageValidator
@@ -242,31 +243,54 @@ class PluginRegistry(
         val pageIds = manifest.pages.map { it.id }.toSet()
         val pageDocuments = mutableMapOf<String, PluginPageDocument>()
         manifest.pages.forEach { page ->
-            when (val read = readPageText(folderId, page.file)) {
-                PageRead.Missing -> issues += PluginIssue(
-                    PluginIssueCode.MISSING_PAGE_FILE,
-                    "页面文件不存在：${page.file}",
-                )
-
-                is PageRead.Failure -> issues += PluginIssue(
-                    PluginIssueCode.INVALID_SCHEMA,
-                    "页面 ${page.id}：${read.message}",
-                )
-
-                is PageRead.Success -> PluginPageParser.parse(read.text)
-                    .onSuccess { document ->
-                        val pageIssues = PluginPageValidator.validate(document, page.id, pageIds)
-                        issues += pageIssues
-                        if (pageIssues.isEmpty()) {
-                            pageDocuments[page.id] = document
+            // 双轨发布：优先使用有效的 v2 页面；v2 缺失或校验失败时回退到 file。
+            val v2 = page.fileV2?.let { loadPage(folderId, it, page.id, pageIds) }
+            val v1 = loadPage(folderId, page.file, page.id, pageIds)
+            val v2Document = v2?.document
+            val v1Document = v1.document
+            val document = when {
+                v2Document != null -> {
+                    if (page.fileV2 != null) {
+                        if (v1Document == null) {
+                            log(
+                                "plugin_page_v1_invalid pluginId=${manifest.pluginId} " +
+                                    "page=${page.id}",
+                            )
+                        } else if (
+                            PluginPageContract.of(v1Document) !=
+                            PluginPageContract.of(v2Document)
+                        ) {
+                            log(
+                                "plugin_page_contract_mismatch pluginId=${manifest.pluginId} " +
+                                    "page=${page.id}",
+                            )
                         }
                     }
-                    .onFailure { error ->
-                        issues += PluginIssue(
-                            PluginIssueCode.INVALID_SCHEMA,
-                            "页面 ${page.id} JSON 无法解析：${error.message ?: "未知错误"}",
+                    v2Document
+                }
+
+                else -> {
+                    if (v2 != null) {
+                        log(
+                            "plugin_page_v2_fallback pluginId=${manifest.pluginId} " +
+                                "page=${page.id}",
                         )
                     }
+                    v1Document
+                }
+            }
+            if (document != null) {
+                pageDocuments[page.id] = document
+                val unknown = PluginPageValidator.unknownNodeTypes(document)
+                if (unknown.isNotEmpty()) {
+                    log(
+                        "plugin_page_unknown_nodes pluginId=${manifest.pluginId} " +
+                            "page=${page.id} types=${unknown.joinToString(",")}",
+                    )
+                }
+            } else {
+                // v2 失败且 v1 也不可用时，把两条轨道的错误都保留下来。
+                issues += (v2?.issues ?: emptyList()) + v1.issues
             }
         }
 
@@ -314,6 +338,61 @@ class PluginRegistry(
                         "error=${error.javaClass.simpleName}",
                 )
             }
+    }
+
+    private data class LoadedPage(
+        val document: PluginPageDocument?,
+        val issues: List<PluginIssue>,
+    )
+
+    private fun loadPage(
+        folderId: String,
+        pageFile: String,
+        pageId: String,
+        pageIds: Set<String>,
+    ): LoadedPage = when (val read = readPageText(folderId, pageFile)) {
+        PageRead.Missing -> LoadedPage(
+            document = null,
+            issues = listOf(
+                PluginIssue(
+                    PluginIssueCode.MISSING_PAGE_FILE,
+                    "页面文件不存在：$pageFile",
+                ),
+            ),
+        )
+
+        is PageRead.Failure -> LoadedPage(
+            document = null,
+            issues = listOf(
+                PluginIssue(
+                    PluginIssueCode.INVALID_SCHEMA,
+                    "页面 $pageId：${read.message}",
+                ),
+            ),
+        )
+
+        is PageRead.Success -> {
+            val parsed = PluginPageParser.parse(read.text)
+            val document = parsed.getOrNull()
+            if (document == null) {
+                LoadedPage(
+                    document = null,
+                    issues = listOf(
+                        PluginIssue(
+                            PluginIssueCode.INVALID_SCHEMA,
+                            "页面 $pageId JSON 无法解析：" +
+                                (parsed.exceptionOrNull()?.message ?: "未知错误"),
+                        ),
+                    ),
+                )
+            } else {
+                val pageIssues = PluginPageValidator.validate(document, pageId, pageIds)
+                LoadedPage(
+                    document = document.takeIf { pageIssues.isEmpty() },
+                    issues = pageIssues,
+                )
+            }
+        }
     }
 
     private fun readPageText(folderId: String, file: String): PageRead {

@@ -122,6 +122,37 @@ class PluginZipImporterTest {
     }
 
     @Test
+    fun rejectsDualTrackSemanticMismatch() {
+        val manifest = PluginArchiveTestBuilder.manifestJson().replace(
+            "\"pages\": [{\"id\":\"home\",\"title\":\"首页\",\"file\":\"pages/home.json\"}]",
+            "\"pages\": [{\"id\":\"home\",\"title\":\"首页\",\"file\":\"pages/home.json\",\"fileV2\":\"pages-v2/home.json\"}]",
+        )
+        val v1 = PluginArchiveTestBuilder.pageJson().replace(
+            "[{\"type\":\"text\",\"text\":\"内容\"}]",
+            "[{\"type\":\"input\",\"id\":\"name\",\"label\":\"名字\"}]",
+        )
+        val v2 = PluginArchiveTestBuilder.pageJson()
+            .replace("\"schemaVersion\": 1", "\"schemaVersion\": 2")
+            .replace(
+                "[{\"type\":\"text\",\"text\":\"内容\"}]",
+                "[{\"type\":\"input\",\"id\":\"other\",\"label\":\"名字\"}]",
+            )
+        val archive = PluginArchiveTestBuilder.archive(
+            files = mapOf(
+                "manifest.json" to manifest.toByteArray(),
+                "pages/home.json" to v1.toByteArray(),
+                "pages-v2/home.json" to v2.toByteArray(),
+            ),
+            keyPair = keyPair,
+        )
+
+        val result = importer.inspect(archive.inputStream())
+
+        assertTrue(result is PluginImportResult.Failure)
+        assertTrue((result as PluginImportResult.Failure).message.contains("语义不一致"))
+    }
+
+    @Test
     fun discardRemovesStagingDirectory() {
         val preview = inspect(archive())
         assertTrue(preview.stagingDir.exists())
