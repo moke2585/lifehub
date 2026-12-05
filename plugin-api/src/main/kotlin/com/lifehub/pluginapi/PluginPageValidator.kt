@@ -14,14 +14,14 @@ object PluginPageValidator {
         expectedPageId: String,
         availablePageIds: Set<String>,
     ): List<PluginIssue> {
-        val context = ValidationContext(availablePageIds)
+        val context = ValidationContext(availablePageIds, document.schemaVersion)
         val issues = context.issues
 
-        if (document.schemaVersion != PluginSchemaLimits.SUPPORTED_SCHEMA_VERSION) {
+        if (document.schemaVersion !in PluginSchemaLimits.SUPPORTED_SCHEMA_VERSIONS) {
             issues += PluginIssue(
                 PluginIssueCode.UNSUPPORTED_SCHEMA_VERSION,
                 "页面 ${document.pageId} 的 schemaVersion ${document.schemaVersion} 不受支持，" +
-                    "当前仅支持 ${PluginSchemaLimits.SUPPORTED_SCHEMA_VERSION}",
+                    "当前支持 ${PluginSchemaLimits.SUPPORTED_SCHEMA_VERSIONS.sorted().joinToString("、")}",
             )
         }
         if (document.pageId != expectedPageId) {
@@ -42,6 +42,7 @@ object PluginPageValidator {
             issues += PluginIssue(PluginIssueCode.INVALID_SCHEMA, "页面至少需要一个节点")
         }
 
+        context.declaredFieldIds = document.collectFieldIds().toSet()
         context.walk(document.nodes, depth = 1)
         context.validateTopBarActions(document.topBarActions)
 
@@ -60,14 +61,57 @@ object PluginPageValidator {
         return issues
     }
 
-    private class ValidationContext(private val availablePageIds: Set<String>) {
+    /**
+     * 页面中被降级为占位的未知节点类型。
+     *
+     * 这些节点不会让插件不可用，但宿主无法渲染，调用方应记录日志或在工具链里给出警告。
+     */
+    fun unknownNodeTypes(document: PluginPageDocument): List<String> {
+        val types = mutableListOf<String>()
+
+        fun visit(nodes: List<PluginNode>) {
+            nodes.forEach { node ->
+                when (node) {
+                    is PluginNode.Unknown -> types += node.type
+                    is PluginNode.Section -> visit(node.children)
+                    is PluginNode.Row -> visit(node.children)
+                    is PluginNode.When -> visit(node.children)
+                    is PluginNode.Pane -> {
+                        visit(node.primary)
+                        visit(node.secondary)
+                    }
+
+                    else -> Unit
+                }
+            }
+        }
+        visit(document.nodes)
+        return types
+    }
+
+    private class ValidationContext(
+        private val availablePageIds: Set<String>,
+        private val schemaVersion: Int,
+    ) {
         val issues = mutableListOf<PluginIssue>()
         var nodeCount = 0
             private set
         var maxDepth = 0
             private set
 
+        /** 页面声明的全部输入 id；条件表达式只能引用这里的 id。 */
+        var declaredFieldIds: Set<String> = emptySet()
+
         private val inputIds = mutableSetOf<String>()
+
+        private val isV2: Boolean get() = schemaVersion >= 2
+
+        /** v2 专属能力在 v1 文档里必须报错，避免旧宿主拿到无法渲染的页面。 */
+        private fun requireV2(what: String) {
+            if (!isV2) {
+                report(PluginIssueCode.INVALID_SCHEMA, "$what 需要 schemaVersion 2")
+            }
+        }
 
         fun validateTopBarActions(actions: List<PluginTopBarAction>) {
             if (actions.size > 4) {
@@ -200,6 +244,18 @@ object PluginPageValidator {
                         if (node.collapsedCount < 0) {
                             report(PluginIssueCode.INVALID_SCHEMA, "记录列表折叠条数不能为负数")
                         }
+                        if (node.loadMoreAction != null) {
+                            requireV2("recordList.loadMoreAction")
+                            validateAction(node.loadMoreAction)
+                        }
+                        if (node.loadMoreLabel.isBlank()) {
+                            report(PluginIssueCode.INVALID_SCHEMA, "记录列表加载更多文案不能为空")
+                        }
+                        checkText(
+                            node.loadMoreLabel,
+                            "记录列表加载更多文案",
+                            PluginSchemaLimits.MAX_BUTTON_LABEL_LENGTH,
+                        )
                     }
 
                     is PluginNode.Metrics -> {
@@ -598,6 +654,10 @@ object PluginPageValidator {
                         checkText(node.label, "输入框标签", PluginSchemaLimits.MAX_PAGE_TITLE_LENGTH)
                         checkText(node.placeholder, "输入框占位符", PluginSchemaLimits.MAX_TEXT_LENGTH)
                         node.action?.let { validateAction(it) }
+                        node.validation?.let { validation ->
+                            requireV2("input.validation")
+                            validateInputValidation(validation)
+                        }
                     }
 
                     is PluginNode.Empty -> {
@@ -613,8 +673,294 @@ object PluginPageValidator {
                         "加载态文本",
                         PluginSchemaLimits.MAX_TEXT_LENGTH,
                     )
+
+                    is PluginNode.Unknown -> Unit
+
+                    is PluginNode.When -> {
+                        requireV2("when 节点")
+                        validateCondition(node.condition, depth = 1)
+                        if (node.children.isEmpty()) {
+                            report(PluginIssueCode.INVALID_SCHEMA, "when 节点至少需要一个子节点")
+                        }
+                        walk(node.children, depth + 1)
+                    }
+
+                    is PluginNode.Pane -> {
+                        requireV2("pane 节点")
+                        if (node.primary.isEmpty() && node.secondary.isEmpty()) {
+                            report(PluginIssueCode.INVALID_SCHEMA, "pane 节点至少需要一栏内容")
+                        }
+                        if (node.primaryWeight !in 0.2f..0.8f) {
+                            report(PluginIssueCode.INVALID_SCHEMA, "pane 主栏占比必须在 0.2..0.8 之间")
+                        }
+                        walk(node.primary, depth + 1)
+                        walk(node.secondary, depth + 1)
+                    }
+
+                    is PluginNode.CardList -> {
+                        requireV2("cardList 节点")
+                        if (!dataSourcePattern.matches(node.sourceId)) {
+                            report(
+                                PluginIssueCode.INVALID_DATA_SOURCE,
+                                "卡片数据源 id 不合法：${node.sourceId}",
+                            )
+                        }
+                        if (node.columns !in 1..PluginSchemaLimits.MAX_CARD_COLUMNS) {
+                            report(
+                                PluginIssueCode.INVALID_SCHEMA,
+                                "卡片列数必须在 1..${PluginSchemaLimits.MAX_CARD_COLUMNS} 之间",
+                            )
+                        }
+                        if (node.emptyTitle.isBlank()) {
+                            report(PluginIssueCode.INVALID_SCHEMA, "卡片列表空态标题不能为空")
+                        }
+                        checkText(node.emptyTitle, "卡片列表空态标题", PluginSchemaLimits.MAX_TEXT_LENGTH)
+                        checkText(node.emptyMessage, "卡片列表空态说明", PluginSchemaLimits.MAX_TEXT_LENGTH)
+                        if ((node.emptyActionLabel == null) != (node.emptyAction == null)) {
+                            report(
+                                PluginIssueCode.INVALID_SCHEMA,
+                                "卡片列表空态按钮文案与动作必须同时提供",
+                            )
+                        }
+                        node.emptyActionLabel?.let {
+                            checkText(it, "卡片列表空态按钮文案", PluginSchemaLimits.MAX_BUTTON_LABEL_LENGTH)
+                        }
+                        node.emptyAction?.let { validateAction(it) }
+                        if (node.collapsedCount < 0) {
+                            report(PluginIssueCode.INVALID_SCHEMA, "卡片列表折叠条数不能为负数")
+                        }
+                        node.loadMoreAction?.let {
+                            requireV2("cardList.loadMoreAction")
+                            validateAction(it)
+                        }
+                        checkText(
+                            node.loadMoreLabel,
+                            "卡片列表加载更多文案",
+                            PluginSchemaLimits.MAX_BUTTON_LABEL_LENGTH,
+                        )
+                    }
+
+                    is PluginNode.Switch -> {
+                        requireV2("switch 节点")
+                        validateFieldId(node.id, "开关")
+                        if (node.label.isBlank()) {
+                            report(PluginIssueCode.INVALID_INPUT, "开关 ${node.id} 缺少标签")
+                        }
+                        checkText(node.label, "开关标签", PluginSchemaLimits.MAX_PAGE_TITLE_LENGTH)
+                        node.action?.let { validateAction(it) }
+                    }
+
+                    is PluginNode.Slider -> {
+                        requireV2("slider 节点")
+                        validateFieldId(node.id, "滑块")
+                        if (node.label.isBlank()) {
+                            report(PluginIssueCode.INVALID_INPUT, "滑块 ${node.id} 缺少标签")
+                        }
+                        checkText(node.label, "滑块标签", PluginSchemaLimits.MAX_PAGE_TITLE_LENGTH)
+                        checkText(node.unit, "滑块单位", 16)
+                        if (node.max <= node.min) {
+                            report(PluginIssueCode.INVALID_SCHEMA, "滑块 max 必须大于 min")
+                        }
+                        if (node.step <= 0f) {
+                            report(PluginIssueCode.INVALID_SCHEMA, "滑块 step 必须大于 0")
+                        }
+                        node.defaultValue?.let {
+                            if (it < node.min || it > node.max) {
+                                report(
+                                    PluginIssueCode.INVALID_INPUT,
+                                    "滑块默认值必须位于 ${node.min}..${node.max}",
+                                )
+                            }
+                        }
+                        node.action?.let { validateAction(it) }
+                    }
+
+                    is PluginNode.Divider -> requireV2("divider 节点")
+
+                    is PluginNode.Banner -> {
+                        requireV2("banner 节点")
+                        if (node.title.isBlank()) {
+                            report(PluginIssueCode.INVALID_SCHEMA, "横幅标题不能为空")
+                        }
+                        checkText(node.title, "横幅标题", PluginSchemaLimits.MAX_PAGE_TITLE_LENGTH)
+                        checkText(node.message, "横幅说明", PluginSchemaLimits.MAX_TEXT_LENGTH)
+                        if ((node.actionLabel == null) != (node.action == null)) {
+                            report(PluginIssueCode.INVALID_SCHEMA, "横幅按钮文案与动作必须同时提供")
+                        }
+                        node.actionLabel?.let {
+                            checkText(it, "横幅按钮文案", PluginSchemaLimits.MAX_BUTTON_LABEL_LENGTH)
+                        }
+                        node.action?.let { validateAction(it) }
+                    }
+
+                    is PluginNode.KeyValue -> {
+                        requireV2("keyValue 节点")
+                        if (node.items.isEmpty()) {
+                            report(PluginIssueCode.INVALID_SCHEMA, "键值列表至少需要一项")
+                        }
+                        if (node.items.size > PluginSchemaLimits.MAX_KEY_VALUE_ITEMS) {
+                            report(
+                                PluginIssueCode.TOO_MANY_LIST_ITEMS,
+                                "键值项 ${node.items.size} 超过上限 ${PluginSchemaLimits.MAX_KEY_VALUE_ITEMS}",
+                            )
+                        }
+                        node.items.forEach { item ->
+                            if (item.label.isBlank()) {
+                                report(PluginIssueCode.INVALID_SCHEMA, "键值项标签不能为空")
+                            }
+                            checkText(item.label, "键值项标签", PluginSchemaLimits.MAX_LIST_ITEM_TEXT_LENGTH)
+                            checkText(item.value, "键值项值", PluginSchemaLimits.MAX_LIST_ITEM_TEXT_LENGTH)
+                        }
+                    }
+
+                    is PluginNode.Progress -> {
+                        requireV2("progress 节点")
+                        if (node.value !in 0f..1f) {
+                            report(PluginIssueCode.INVALID_SCHEMA, "进度条 value 必须在 0..1 之间")
+                        }
+                        checkText(node.label, "进度条标签", PluginSchemaLimits.MAX_PAGE_TITLE_LENGTH)
+                        checkText(node.valueLabel, "进度条数值文案", 40)
+                    }
+
+                    is PluginNode.Tabs -> {
+                        requireV2("tabs 节点")
+                        validateFieldId(node.id, "标签页")
+                        if (node.options.size < 2 || node.options.size > PluginSchemaLimits.MAX_TABS) {
+                            report(
+                                PluginIssueCode.INVALID_SCHEMA,
+                                "标签页选项数量必须在 2..${PluginSchemaLimits.MAX_TABS} 之间",
+                            )
+                        }
+                        val optionValues = mutableSetOf<String>()
+                        node.options.forEach { option ->
+                            if (option.label.isBlank() || option.value.isBlank()) {
+                                report(PluginIssueCode.INVALID_SCHEMA, "标签页选项不能为空")
+                            }
+                            checkText(option.label, "标签页选项文案", 40)
+                            checkText(option.value, "标签页选项值", 64)
+                            if (option.value.isNotBlank() && !optionValues.add(option.value)) {
+                                report(PluginIssueCode.INVALID_SCHEMA, "标签页选项值重复：${option.value}")
+                            }
+                        }
+                        node.defaultValue?.let { defaultValue ->
+                            if (defaultValue !in optionValues) {
+                                report(
+                                    PluginIssueCode.INVALID_SCHEMA,
+                                    "标签页默认值不在选项中：$defaultValue",
+                                )
+                            }
+                        }
+                        node.action?.let { validateAction(it) }
+                    }
                 }
             }
+        }
+
+        private fun validateFieldId(id: String, what: String) {
+            if (!inputIdPattern.matches(id)) {
+                report(PluginIssueCode.INVALID_INPUT, "$what id 不合法：$id")
+            }
+            if (!inputIds.add(id)) {
+                report(PluginIssueCode.DUPLICATE_INPUT_ID, "输入 id 重复：$id")
+            }
+            if (inputIds.size > PluginSchemaLimits.MAX_INPUTS_PER_PAGE) {
+                report(
+                    PluginIssueCode.INVALID_INPUT,
+                    "输入数量超过上限 ${PluginSchemaLimits.MAX_INPUTS_PER_PAGE}",
+                )
+            }
+        }
+
+        private fun validateCondition(condition: PluginCondition, depth: Int) {
+            if (depth > PluginSchemaLimits.MAX_CONDITION_DEPTH) {
+                report(
+                    PluginIssueCode.NODE_TOO_DEEP,
+                    "条件表达式嵌套深度超过上限 ${PluginSchemaLimits.MAX_CONDITION_DEPTH}",
+                )
+                return
+            }
+            val referenced = condition.referencedInputIds()
+            if (referenced.size > PluginSchemaLimits.MAX_CONDITION_INPUTS) {
+                report(
+                    PluginIssueCode.INVALID_SCHEMA,
+                    "条件引用的输入数量 ${referenced.size} 超过上限 " +
+                        PluginSchemaLimits.MAX_CONDITION_INPUTS,
+                )
+            }
+            referenced.forEach { id ->
+                if (id !in declaredFieldIds) {
+                    report(
+                        PluginIssueCode.INVALID_INPUT,
+                        "条件引用了页面未声明的输入：$id",
+                    )
+                }
+            }
+            when (condition) {
+                is PluginCondition.All -> {
+                    if (condition.conditions.isEmpty()) {
+                        report(PluginIssueCode.INVALID_SCHEMA, "all 条件至少需要一个子条件")
+                    }
+                    condition.conditions.forEach { validateCondition(it, depth + 1) }
+                }
+
+                is PluginCondition.Any -> {
+                    if (condition.conditions.isEmpty()) {
+                        report(PluginIssueCode.INVALID_SCHEMA, "any 条件至少需要一个子条件")
+                    }
+                    condition.conditions.forEach { validateCondition(it, depth + 1) }
+                }
+
+                is PluginCondition.In -> {
+                    if (condition.values.isEmpty()) {
+                        report(PluginIssueCode.INVALID_SCHEMA, "in 条件至少需要一个候选值")
+                    }
+                    if (condition.values.size > 20) {
+                        report(PluginIssueCode.INVALID_SCHEMA, "in 条件候选值最多 20 个")
+                    }
+                }
+
+                is PluginCondition.Equals,
+                is PluginCondition.NotEquals,
+                is PluginCondition.NotEmpty,
+                is PluginCondition.Empty,
+                -> Unit
+            }
+        }
+
+        private fun validateInputValidation(validation: PluginInputValidation) {
+            validation.min?.let { min ->
+                validation.max?.let { max ->
+                    if (max < min) {
+                        report(PluginIssueCode.INVALID_INPUT, "validation.max 不能小于 validation.min")
+                    }
+                }
+            }
+            validation.minLength?.let { if (it < 0) report(PluginIssueCode.INVALID_INPUT, "minLength 不能为负数") }
+            validation.maxLength?.let { maxLength ->
+                if (maxLength < 0) {
+                    report(PluginIssueCode.INVALID_INPUT, "maxLength 不能为负数")
+                }
+                validation.minLength?.let { minLength ->
+                    if (maxLength < minLength) {
+                        report(PluginIssueCode.INVALID_INPUT, "maxLength 不能小于 minLength")
+                    }
+                }
+            }
+            validation.pattern?.let { pattern ->
+                if (pattern.length > PluginSchemaLimits.MAX_PATTERN_LENGTH) {
+                    report(
+                        PluginIssueCode.INVALID_INPUT,
+                        "validation.pattern 长度超过上限 ${PluginSchemaLimits.MAX_PATTERN_LENGTH}",
+                    )
+                }
+                if (runCatching { Regex(pattern) }.isFailure) {
+                    report(PluginIssueCode.INVALID_INPUT, "validation.pattern 不是合法正则：$pattern")
+                }
+                PluginPatternSafety.rejectionReason(pattern)?.let { reason ->
+                    report(PluginIssueCode.INVALID_INPUT, "validation.pattern 不安全：$reason")
+                }
+            }
+            checkText(validation.message, "校验提示文案", PluginSchemaLimits.MAX_TEXT_LENGTH)
         }
 
         private fun validateAction(action: PluginAction) {

@@ -96,6 +96,20 @@ object PluginManifestValidator {
             } else if (!pageFiles.add(page.file)) {
                 report(PluginIssueCode.DUPLICATE_PAGE_FILE, "页面文件重复：${page.file}")
             }
+            page.fileV2?.let { fileV2 ->
+                if (fileV2.isBlank()) {
+                    report(PluginIssueCode.INVALID_PAGE, "页面 ${page.id} 的 fileV2 不能为空字符串")
+                } else if (!PluginPathRules.isSafeRelativePath(fileV2)) {
+                    report(PluginIssueCode.INVALID_PAGE, "页面 v2 文件路径不合法：$fileV2")
+                } else if (fileV2 == page.file) {
+                    report(
+                        PluginIssueCode.INVALID_PAGE,
+                        "页面 ${page.id} 的 fileV2 不能与 file 相同：$fileV2",
+                    )
+                } else if (!pageFiles.add(fileV2)) {
+                    report(PluginIssueCode.DUPLICATE_PAGE_FILE, "页面 v2 文件重复：$fileV2")
+                }
+            }
         }
 
         if (manifest.entryPage.isBlank()) {

@@ -55,5 +55,15 @@ data class PluginCapability(
 data class PluginPage(
     val id: String,
     val title: String,
+    /**
+     * 页面文件路径。必须始终指向**最高可兼容版本**（通常为 schema v1），
+     * 这样不认识 [fileV2] 的旧宿主仍能加载插件。
+     */
     val file: String,
+    /**
+     * schema v2 页面文件路径；宿主支持 v2 时优先读取。
+     *
+     * 双轨发布：旧宿主读 [file]，新宿主读 [fileV2]，两套文件描述同一个页面。
+     */
+    val fileV2: String? = null,
 )

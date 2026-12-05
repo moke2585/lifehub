@@ -146,7 +146,7 @@ class PluginPageSchemaTest {
 
     @Test
     fun rejectsUnsupportedSchemaVersion() {
-        val issues = validate(pageJson(schemaVersion = 2))
+        val issues = validate(pageJson(schemaVersion = 3))
 
         assertTrue(issues.any { it.code == PluginIssueCode.UNSUPPORTED_SCHEMA_VERSION })
     }
@@ -159,12 +159,153 @@ class PluginPageSchemaTest {
     }
 
     @Test
-    fun rejectsUnknownNodeType() {
+    fun downgradesUnknownTopLevelNode() {
         val result = PluginPageParser.parse(
             pageJson(nodes = """[{"type":"webview","url":"https://example.com"}]"""),
         )
 
-        assertTrue(result.isFailure)
+        assertTrue(result.isSuccess)
+        val document = result.getOrThrow()
+        val unknown = document.nodes.single() as PluginNode.Unknown
+        assertEquals("webview", unknown.type)
+        assertTrue(PluginPageValidator.unknownNodeTypes(document).contains("webview"))
+    }
+
+    @Test
+    fun downgradesUnknownNestedNodes() {
+        val result = PluginPageParser.parse(
+            pageJson(
+                nodes = """
+                    [
+                      {"type":"section","title":"分组","children":[
+                        {"type":"row","children":[
+                          {"type":"futureButton","label":"未来按钮"},
+                          {"type":"text","text":"仍然渲染"}
+                        ]},
+                        {"type":"when","condition":{"type":"notEmpty","inputId":"mode"},"children":[
+                          {"type":"futureCard","title":"未来卡片"}
+                        ]}
+                      ]},
+                      {"type":"pane","primary":[
+                        {"type":"futureProgress","value":0.5}
+                      ],"secondary":[
+                        {"type":"text","text":"副栏"}
+                      ]}
+                    ]
+                """.trimIndent(),
+            ),
+        )
+
+        assertTrue(result.isSuccess)
+        val document = result.getOrThrow()
+        val section = document.nodes[0] as PluginNode.Section
+        val row = section.children[0] as PluginNode.Row
+        assertEquals("futureButton", (row.children[0] as PluginNode.Unknown).type)
+        assertTrue(row.children[1] is PluginNode.Text)
+        val whenNode = section.children[1] as PluginNode.When
+        assertEquals("futureCard", (whenNode.children.single() as PluginNode.Unknown).type)
+        val pane = document.nodes[1] as PluginNode.Pane
+        assertEquals("futureProgress", (pane.primary.single() as PluginNode.Unknown).type)
+        assertEquals(
+            listOf("futureButton", "futureCard", "futureProgress"),
+            PluginPageValidator.unknownNodeTypes(document),
+        )
+    }
+
+    @Test
+    fun acceptsV2NodesAndPrunesHiddenInputs() {
+        val json = pageJson(
+            schemaVersion = 2,
+            nodes = """
+                [
+                  {
+                    "type":"pane",
+                    "primaryWeight":0.4,
+                    "primary":[
+                      {
+                        "type":"when",
+                        "condition":{"type":"equals","inputId":"mode","value":"advanced"},
+                        "children":[{"type":"input","id":"advanced","label":"高级选项"}]
+                      },
+                      {
+                        "type":"chips",
+                        "id":"mode",
+                        "label":"模式",
+                        "options":[
+                          {"label":"简单","value":"simple"},
+                          {"label":"高级","value":"advanced"}
+                        ],
+                        "defaultValue":"simple"
+                      }
+                    ],
+                    "secondary":[
+                      {"type":"cardList","sourceId":"cards"},
+                      {"type":"switch","id":"flag","label":"开关"},
+                      {"type":"slider","id":"amount","label":"数量","min":0,"max":10,"defaultValue":5},
+                      {
+                        "type":"tabs",
+                        "id":"tab",
+                        "options":[{"label":"A","value":"a"},{"label":"B","value":"b"}],
+                        "defaultValue":"a"
+                      },
+                      {"type":"banner","tone":"info","title":"提示"},
+                      {"type":"keyValue","items":[{"label":"版本","value":"1"}]},
+                      {"type":"progress","label":"进度","value":0.5}
+                    ]
+                  }
+                ]
+            """.trimIndent(),
+        )
+
+        val document = PluginPageParser.parse(json).getOrThrow()
+        val issues = validate(json)
+        assertTrue(issues.toString(), issues.isEmpty())
+        assertEquals(
+            listOf("advanced", "mode", "flag", "amount", "tab"),
+            document.collectFieldIds(),
+        )
+
+        val simple = document.prunedNodes(mapOf("mode" to "simple"))
+        val simplePane = simple.single() as PluginNode.Pane
+        assertTrue(simplePane.primary.none { it is PluginNode.When })
+        assertEquals(
+            listOf("mode", "flag", "amount", "tab"),
+            PluginPageFields.fieldIds(listOf(simplePane)),
+        )
+
+        val advanced = document.prunedNodes(mapOf("mode" to "advanced"))
+        val advancedPane = advanced.single() as PluginNode.Pane
+        assertEquals(
+            listOf("advanced", "mode", "flag", "amount", "tab"),
+            PluginPageFields.fieldIds(listOf(advancedPane)),
+        )
+    }
+
+    @Test
+    fun rejectsV2NodeInV1Document() {
+        val issues = validate(
+            pageJson(
+                schemaVersion = 1,
+                nodes = """[{"type":"switch","id":"flag","label":"开关"}]""",
+            ),
+        )
+
+        assertTrue(issues.any { it.code == PluginIssueCode.INVALID_SCHEMA })
+    }
+
+    @Test
+    fun rejectsConditionReferencingUnknownInput() {
+        val issues = validate(
+            pageJson(
+                schemaVersion = 2,
+                nodes = """
+                    [{"type":"when","condition":{"type":"equals","inputId":"missing","value":"x"},
+                      "children":[{"type":"text","text":"内容"}]}]
+                """.trimIndent(),
+            ),
+        )
+
+        assertTrue(issues.any { it.code == PluginIssueCode.INVALID_INPUT })
     }
 
     @Test
@@ -259,6 +400,116 @@ class PluginPageSchemaTest {
         val issues = validate(pageJson(nodes = """[{"type":"list","items":[$items]}]"""))
 
         assertTrue(issues.any { it.code == PluginIssueCode.TOO_MANY_LIST_ITEMS })
+    }
+
+    @Test
+    fun pageContractIgnoresLayoutButChecksSemantics() {
+        val v1 = PluginPageParser.parse(
+            pageJson(
+                nodes = """
+                    [
+                      {"type":"input","id":"name","label":"名字"},
+                      {"type":"recordList","sourceId":"records","emptyAction":{"type":"navigate","pageId":"about"}},
+                      {"type":"button","label":"保存","action":{"type":"host","actionId":"com.example.save"}}
+                    ]
+                """.trimIndent(),
+            ),
+        ).getOrThrow()
+        val v2 = PluginPageParser.parse(
+            pageJson(
+                schemaVersion = 2,
+                nodes = """
+                    [{"type":"pane","primary":[
+                       {"type":"input","id":"name","label":"名字"}
+                     ],"secondary":[
+                       {"type":"recordList","sourceId":"records","emptyAction":{"type":"navigate","pageId":"about"}},
+                       {"type":"button","label":"保存","action":{"type":"host","actionId":"com.example.save"}}
+                     ]}]
+                """.trimIndent(),
+            ),
+        ).getOrThrow()
+
+        assertEquals(PluginPageContract.of(v1), PluginPageContract.of(v2))
+        assertTrue(PluginPageContract.of(v1).actionRefs.contains("host:com.example.save"))
+        assertTrue(PluginPageContract.of(v1).actionRefs.contains("navigate:about"))
+    }
+
+    @Test
+    fun pageContractDetectsDifferentActionRefs() {
+        val v1 = PluginPageParser.parse(
+            pageJson(nodes = """[{"type":"button","label":"保存","action":{"type":"host","actionId":"com.example.save"}}]"""),
+        ).getOrThrow()
+        val v2 = PluginPageParser.parse(
+            pageJson(
+                schemaVersion = 2,
+                nodes = """[{"type":"button","label":"保存","action":{"type":"host","actionId":"com.example.other"}}]""",
+            ),
+        ).getOrThrow()
+
+        assertTrue(PluginPageContract.of(v1) != PluginPageContract.of(v2))
+    }
+
+    @Test
+    fun rejectsUnsafeValidationPatterns() {
+        val nested = validate(
+            pageJson(
+                schemaVersion = 2,
+                nodes = """
+                    [{"type":"input","id":"name","label":"名字",
+                      "validation":{"pattern":"(a+)+"}}]
+                """.trimIndent(),
+            ),
+        )
+        assertTrue(nested.any { it.code == PluginIssueCode.INVALID_INPUT })
+        assertTrue(nested.any { it.message.contains("不安全") })
+
+        val alternation = validate(
+            pageJson(
+                schemaVersion = 2,
+                nodes = """
+                    [{"type":"input","id":"name","label":"名字",
+                      "validation":{"pattern":"(a|aa)+"}}]
+                """.trimIndent(),
+            ),
+        )
+        assertTrue(alternation.any { it.message.contains("不安全") })
+
+        val backreference = validate(
+            pageJson(
+                schemaVersion = 2,
+                nodes = """
+                    [{"type":"input","id":"name","label":"名字",
+                      "validation":{"pattern":"(a)\\1"}}]
+                """.trimIndent(),
+            ),
+        )
+        assertTrue(backreference.any { it.message.contains("反向引用") })
+
+        val safe = validate(
+            pageJson(
+                schemaVersion = 2,
+                nodes = """
+                    [{"type":"input","id":"name","label":"名字",
+                      "validation":{"pattern":"[a-z]+"}}]
+                """.trimIndent(),
+            ),
+        )
+        assertTrue(safe.toString(), safe.isEmpty())
+    }
+
+    @Test
+    fun filtersHiddenInputParamsButKeepsNonInputParams() {
+        val filtered = filterVisibleParams(
+            initialParams = mapOf(
+                "mode" to "advanced",
+                "returnTo" to "list",
+                "id" to "42",
+            ),
+            declaredFieldIds = setOf("mode"),
+            visibleFieldIds = emptySet(),
+        )
+
+        assertEquals(mapOf("returnTo" to "list", "id" to "42"), filtered)
     }
 
     private fun validate(

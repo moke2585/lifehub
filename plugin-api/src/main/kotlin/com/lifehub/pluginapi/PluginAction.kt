@@ -37,6 +37,10 @@ sealed interface PluginActionResult {
         val undoAction: PluginAction? = null,
         /** 刷新后需要清空的输入框 id，例如快速添加成功后清空输入。 */
         val clearInputIds: List<String> = emptyList(),
+        /** v2：只刷新这些数据源；为空表示刷新当前页面的全部数据源。 */
+        val sourceIds: List<String> = emptyList(),
+        /** v2：为 true 时把重新加载的条目追加到现有列表之后，用于“加载更多”。 */
+        val append: Boolean = false,
     ) : PluginActionResult
 
     @Serializable
@@ -65,4 +69,20 @@ data class PluginActionContext(
 
 fun interface PluginActionHandler {
     fun handle(context: PluginActionContext): PluginActionResult
+}
+
+/**
+ * 宿主内部的刷新请求：渲染器把 action 返回的 [PluginActionResult.Refresh] 转成它交给页面骨架。
+ *
+ * 不参与序列化，只在宿主进程内传递。
+ */
+data class PluginRefreshRequest(
+    /** 为空表示刷新当前页面的全部数据源。 */
+    val sourceIds: List<String> = emptyList(),
+    /** 为 true 时追加条目而不是替换。 */
+    val append: Boolean = false,
+) {
+    companion object {
+        val ALL: PluginRefreshRequest = PluginRefreshRequest()
+    }
 }

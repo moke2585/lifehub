@@ -4,9 +4,9 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * 页面 schema v1。
+ * 页面 schema 文档（v1/v2 共用节点模型的超集）。
  *
- * 节点使用 `type` 作为多态判别字段；未知节点类型会导致解析失败，由注册表转为结构化错误。
+ * 节点使用 `type` 作为多态判别字段；未知节点类型由解析器降级为占位节点。
  */
 @Serializable
 data class PluginPageDocument(
@@ -95,6 +95,10 @@ sealed class PluginNode {
         val carryInputs: Boolean = false,
         /** 大于 0 时默认只展示前 N 条，其余通过“展开”查看。 */
         val collapsedCount: Int = 0,
+        /** v2：列表末尾的“加载更多”动作；宿主触发时附带 offset 参数。 */
+        val loadMoreAction: PluginAction? = null,
+        /** v2：“加载更多”按钮文案。 */
+        val loadMoreLabel: String = "加载更多",
     ) : PluginNode()
 
     /** 由宿主数据源提供的指标卡；sourceId 与 recordList 可共用同一数据源。 */
@@ -259,6 +263,8 @@ sealed class PluginNode {
         val action: PluginAction? = null,
         /** 页面打开时自动聚焦，适合金额、标题等首要输入。 */
         val autofocus: Boolean = false,
+        /** v2：提交前校验；不通过时宿主显示内联错误并阻止动作。 */
+        val validation: PluginInputValidation? = null,
     ) : PluginNode()
 
     /** 数据源提供的行政区划地图；点击区域时可携带区域参数触发动作。 */
@@ -284,6 +290,332 @@ sealed class PluginNode {
     data class Loading(
         val text: String = "加载中…",
     ) : PluginNode()
+
+    // ------------------------------------------------------------------
+    // schema v2 节点。v1 文档出现这些节点会被校验器拒绝。
+    // ------------------------------------------------------------------
+
+    /** v2：条件容器，条件成立时才渲染 children。 */
+    @Serializable
+    @SerialName("when")
+    data class When(
+        val condition: PluginCondition,
+        val children: List<PluginNode> = emptyList(),
+    ) : PluginNode()
+
+    /**
+     * v2：声明式分栏。
+     *
+     * 宽屏下 primary 在左、secondary 在右；窄屏按 primary、secondary 顺序堆叠。
+     * 取代 v1 由宿主启发式判断的“摘要 + 列表”分栏。
+     */
+    @Serializable
+    @SerialName("pane")
+    data class Pane(
+        val primary: List<PluginNode> = emptyList(),
+        val secondary: List<PluginNode> = emptyList(),
+        /** 主栏宽度占比，0.2..0.8。 */
+        val primaryWeight: Float = 0.38f,
+    ) : PluginNode()
+
+    /** v2：数据源驱动的卡片网格。 */
+    @Serializable
+    @SerialName("cardList")
+    data class CardList(
+        val sourceId: String,
+        /** 窄屏列数，1..2；宽屏会自动放大到最多 4 列。 */
+        val columns: Int = 2,
+        val emptyTitle: String = "暂无内容",
+        val emptyMessage: String = "",
+        val emptyActionLabel: String? = null,
+        val emptyAction: PluginAction? = null,
+        val carryInputs: Boolean = false,
+        val collapsedCount: Int = 0,
+        val loadMoreAction: PluginAction? = null,
+        val loadMoreLabel: String = "加载更多",
+    ) : PluginNode()
+
+    /** v2：M3 开关；选中值以 "true"/"false" 写入 id。 */
+    @Serializable
+    @SerialName("switch")
+    data class Switch(
+        val id: String,
+        val label: String,
+        val defaultValue: Boolean = false,
+        val action: PluginAction? = null,
+    ) : PluginNode()
+
+    /** v2：M3 滑块；选中值以字符串写入 id。 */
+    @Serializable
+    @SerialName("slider")
+    data class Slider(
+        val id: String,
+        val label: String,
+        val min: Float = 0f,
+        val max: Float = 100f,
+        val step: Float = 1f,
+        val defaultValue: Float? = null,
+        val unit: String = "",
+        val action: PluginAction? = null,
+    ) : PluginNode()
+
+    /** v2：分隔线。 */
+    @Serializable
+    @SerialName("divider")
+    data class Divider(
+        val inset: Boolean = false,
+    ) : PluginNode()
+
+    /** v2：提示横幅。 */
+    @Serializable
+    @SerialName("banner")
+    data class Banner(
+        val tone: PluginBannerTone = PluginBannerTone.INFO,
+        val title: String,
+        val message: String = "",
+        val actionLabel: String? = null,
+        val action: PluginAction? = null,
+    ) : PluginNode()
+
+    /** v2：键值列表，值右对齐。 */
+    @Serializable
+    @SerialName("keyValue")
+    data class KeyValue(
+        val items: List<PluginKeyValueItem> = emptyList(),
+    ) : PluginNode()
+
+    /** v2：静态进度条。 */
+    @Serializable
+    @SerialName("progress")
+    data class Progress(
+        val label: String = "",
+        /** 0..1。 */
+        val value: Float,
+        val valueLabel: String = "",
+        val tone: PluginDataTone = PluginDataTone.NEUTRAL,
+    ) : PluginNode()
+
+    /** v2：M3 标签页；选中值写入 id。 */
+    @Serializable
+    @SerialName("tabs")
+    data class Tabs(
+        val id: String,
+        val options: List<PluginChipOption> = emptyList(),
+        val defaultValue: String? = null,
+        val action: PluginAction? = null,
+    ) : PluginNode()
+
+    /**
+     * 解析器遇到未知节点类型时的降级占位。
+     *
+     * 只由 [PluginPageParser] 构造，不会从 JSON 直接解码；宿主渲染为一行弱化提示，
+     * 避免未来版本的节点让整个插件不可用。
+     */
+    @Serializable
+    @SerialName("__unknown__")
+    data class Unknown(
+        /** 原节点类型名；用 originalType 避免与多态判别字段 type 冲突。 */
+        @SerialName("originalType") val type: String,
+        val raw: String = "",
+    ) : PluginNode()
+}
+
+/** 节点类型名集合，供解析器判断“未知类型”与校验器判断版本门禁。 */
+object PluginNodeTypes {
+    /** v1 与 v2 都允许的节点类型。 */
+    val V1: Set<String> = setOf(
+        "title", "text", "button", "section", "list", "recordList", "metrics",
+        "dateStrip", "dateWheel", "emojiPicker", "chips", "segmented", "datePicker",
+        "iconGrid", "selector", "row", "rating", "periodNav", "barChart", "donutChart",
+        "input", "geoMap", "empty", "loading",
+    )
+
+    /** 只有 schemaVersion 2 才允许的节点类型。 */
+    val V2_ONLY: Set<String> = setOf(
+        "when", "pane", "cardList", "switch", "slider", "divider",
+        "banner", "keyValue", "progress", "tabs",
+    )
+
+    val ALL: Set<String> = V1 + V2_ONLY
+}
+
+/** v2 条件表达式；按当前页面输入值求值。 */
+@Serializable
+sealed class PluginCondition {
+
+    @Serializable
+    @SerialName("all")
+    data class All(val conditions: List<PluginCondition> = emptyList()) : PluginCondition()
+
+    @Serializable
+    @SerialName("any")
+    data class Any(val conditions: List<PluginCondition> = emptyList()) : PluginCondition()
+
+    @Serializable
+    @SerialName("equals")
+    data class Equals(val inputId: String, val value: String) : PluginCondition()
+
+    @Serializable
+    @SerialName("notEquals")
+    data class NotEquals(val inputId: String, val value: String) : PluginCondition()
+
+    @Serializable
+    @SerialName("in")
+    data class In(val inputId: String, val values: List<String> = emptyList()) : PluginCondition()
+
+    @Serializable
+    @SerialName("notEmpty")
+    data class NotEmpty(val inputId: String) : PluginCondition()
+
+    @Serializable
+    @SerialName("empty")
+    data class Empty(val inputId: String) : PluginCondition()
+
+    /** 引用到的输入 id，供校验器检查是否真实存在。 */
+    fun referencedInputIds(): List<String> = when (this) {
+        is All -> conditions.flatMap { it.referencedInputIds() }
+        is Any -> conditions.flatMap { it.referencedInputIds() }
+        is Equals -> listOf(inputId)
+        is NotEquals -> listOf(inputId)
+        is In -> listOf(inputId)
+        is NotEmpty -> listOf(inputId)
+        is Empty -> listOf(inputId)
+    }
+}
+
+/** 按当前输入值求值；[values] 为页面输入快照。 */
+fun PluginCondition.evaluate(values: Map<String, String>): Boolean = when (this) {
+    is PluginCondition.All -> conditions.all { it.evaluate(values) }
+    is PluginCondition.Any -> conditions.any { it.evaluate(values) }
+    is PluginCondition.Equals -> values[inputId].orEmpty() == value
+    is PluginCondition.NotEquals -> values[inputId].orEmpty() != value
+    is PluginCondition.In -> values[inputId].orEmpty() in this.values
+    is PluginCondition.NotEmpty -> !values[inputId].isNullOrBlank()
+    is PluginCondition.Empty -> values[inputId].isNullOrBlank()
+}
+
+/** v2 输入校验规则。 */
+@Serializable
+data class PluginInputValidation(
+    /** 数值下限；适用于 money 与纯数字输入。 */
+    val min: Double? = null,
+    /** 数值上限。 */
+    val max: Double? = null,
+    /** 文本长度下限。 */
+    val minLength: Int? = null,
+    /** 文本长度上限。 */
+    val maxLength: Int? = null,
+    /** 正则表达式；宿主用 java.util.regex 校验。 */
+    val pattern: String? = null,
+    /** 校验失败时显示的文案；为空时宿主使用默认提示。 */
+    val message: String = "",
+)
+
+/**
+ * 校验正则的安全检查。
+ *
+ * Java 正则没有超时机制，嵌套量词（如 `(a+)+`）或量词修饰含 `|` 的分组
+ * 可能造成灾难性回溯。这里在页面加载时拒绝常见高风险结构；
+ * 运行时校验也会再次检查，避免旧页面绕过。
+ */
+object PluginPatternSafety {
+    private val BACKREFERENCE = Regex("""\\[1-9]|\\k<""")
+
+    /** 返回 null 表示可以执行；否则返回拒绝原因。 */
+    fun rejectionReason(pattern: String): String? {
+        if (BACKREFERENCE.containsMatchIn(pattern)) return "不支持反向引用"
+        if (hasNestedQuantifier(pattern)) {
+            return "不支持嵌套量词或量词修饰含 | 的分组"
+        }
+        return null
+    }
+
+    private class Frame(val start: Int) {
+        var hasQuantifier = false
+        var hasAlternation = false
+    }
+
+    private fun hasNestedQuantifier(pattern: String): Boolean {
+        val stack = mutableListOf<Frame>()
+        var inClass = false
+        var escaped = false
+        var i = 0
+        while (i < pattern.length) {
+            val c = pattern[i]
+            if (escaped) {
+                escaped = false
+                i++
+                continue
+            }
+            if (c == '\\') {
+                escaped = true
+                i++
+                continue
+            }
+            if (inClass) {
+                if (c == ']') inClass = false
+                i++
+                continue
+            }
+            when (c) {
+                '[' -> inClass = true
+                '(' -> stack += Frame(i)
+                '|' -> stack.lastOrNull()?.hasAlternation = true
+                '*', '+', '?' -> {
+                    val frame = stack.lastOrNull()
+                    // 组开头的 ? 属于 (?i)、非捕获组等修饰符，不是量词。
+                    if (frame != null && i != frame.start + 1) {
+                        frame.hasQuantifier = true
+                    }
+                }
+                '{' -> {
+                    if (pattern.getOrNull(i + 1)?.isDigit() == true) {
+                        stack.lastOrNull()?.hasQuantifier = true
+                    }
+                }
+                ')' -> {
+                    if (stack.isEmpty()) {
+                        i++
+                        continue
+                    }
+                    val frame = stack.removeAt(stack.lastIndex)
+                    val next = pattern.getOrNull(i + 1)
+                    val quantified = next == '*' || next == '+' || next == '?' || next == '{'
+                    if (quantified && (frame.hasQuantifier || frame.hasAlternation)) {
+                        return true
+                    }
+                    val parent = stack.lastOrNull()
+                    if (parent != null && (frame.hasQuantifier || frame.hasAlternation)) {
+                        parent.hasQuantifier = true
+                        if (frame.hasAlternation) parent.hasAlternation = true
+                    }
+                }
+            }
+            i++
+        }
+        return false
+    }
+}
+
+@Serializable
+data class PluginKeyValueItem(
+    val label: String,
+    val value: String,
+)
+
+@Serializable
+enum class PluginBannerTone {
+    @SerialName("info")
+    INFO,
+
+    @SerialName("success")
+    SUCCESS,
+
+    @SerialName("warning")
+    WARNING,
+
+    @SerialName("danger")
+    DANGER,
 }
 
 @Serializable

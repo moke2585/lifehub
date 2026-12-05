@@ -12,6 +12,8 @@ data class PluginPageDataRequest(
     val pageId: String,
     val sourceId: String,
     val params: Map<String, String> = emptyMap(),
+    /** v2：分页偏移量；宿主在“加载更多”时传入当前已展示的条目数。 */
+    val offset: Int = 0,
 )
 
 data class PluginPageDataContext(
@@ -97,6 +99,12 @@ data class PluginDataItem(
     val actions: List<PluginDataAction> = emptyList(),
     /** 把 [actions] 收进行尾的三点菜单，给标题与副标题留出更多空间。 */
     val actionsInMenu: Boolean = false,
+    /** v2：卡片右上角的短徽标，例如“超支”“已完成”。 */
+    val badge: String = "",
+    /** v2：卡片底部的进度（0..1）；null 表示不显示。 */
+    val progress: Float? = null,
+    /** v2：进度条右侧的数值文案，例如“¥120 / ¥300”。 */
+    val progressLabel: String = "",
 )
 
 @Serializable
