@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +22,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.lifehub.app.R
 import com.lifehub.app.ui.theme.LifeHubContentWidth
@@ -133,7 +137,50 @@ fun PluginDetailScreen(
                 )
             }
 
-            StatusPill(descriptor.status)
+            // 头部先给身份与主操作：详情页的第一屏就该能「打开」，而不是把按钮埋在页面底部。
+            DetailHero(descriptor = descriptor)
+
+            if (descriptor.canToggle || descriptor.isOpenable ||
+                descriptor.status == PluginStatus.UNINSTALLED
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.md)) {
+                    if (descriptor.status == PluginStatus.UNINSTALLED) {
+                        Button(
+                            onClick = onReinstall,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(R.string.plugin_detail_reinstall))
+                        }
+                    } else {
+                        if (descriptor.isOpenable) {
+                            Button(
+                                onClick = onOpenPage,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(stringResource(R.string.plugin_detail_open))
+                            }
+                        }
+                        if (descriptor.canToggle) {
+                            val enabling = descriptor.status != PluginStatus.ENABLED
+                            if (enabling) {
+                                Button(
+                                    onClick = { onToggle(true) },
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(stringResource(R.string.plugin_detail_enable))
+                                }
+                            } else {
+                                FilledTonalButton(
+                                    onClick = { onToggle(false) },
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(stringResource(R.string.plugin_detail_disable))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             val manifest = descriptor.manifest
             if (manifest == null) {
@@ -172,34 +219,34 @@ fun PluginDetailScreen(
                 ) {
                     Column(
                         modifier = Modifier.padding(LifeHubSpacing.lg),
-                        verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm),
                     ) {
-                        Text(
-                            text = stringResource(R.string.plugin_detail_version, manifest.version),
-                            style = MaterialTheme.typography.bodyMedium,
+                        DetailInfoRow(
+                            label = stringResource(R.string.plugin_detail_version_label),
+                            value = manifest.version,
                         )
-                        Text(
-                            text = stringResource(R.string.plugin_detail_publisher, manifest.publisher),
-                            style = MaterialTheme.typography.bodyMedium,
+                        DetailInfoRow(
+                            label = stringResource(R.string.plugin_detail_publisher_label),
+                            value = manifest.publisher,
                         )
-                        Text(
-                            text = stringResource(R.string.plugin_detail_source, sourceLabel),
-                            style = MaterialTheme.typography.bodyMedium,
+                        DetailInfoRow(
+                            label = stringResource(R.string.plugin_detail_source_label),
+                            value = sourceLabel,
                         )
-                        Text(
-                            text = stringResource(R.string.plugin_detail_sdk, manifest.pluginSdkVersion),
-                            style = MaterialTheme.typography.bodyMedium,
+                        DetailInfoRow(
+                            label = stringResource(R.string.plugin_detail_sdk_label),
+                            value = manifest.pluginSdkVersion.toString(),
                         )
-                        Text(
-                            text = stringResource(R.string.plugin_detail_host, manifest.minHostVersion),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            text = stringResource(
-                                R.string.plugin_detail_data_schema,
-                                manifest.dataSchemaVersion,
+                        DetailInfoRow(
+                            label = stringResource(R.string.plugin_detail_host_label),
+                            value = stringResource(
+                                R.string.plugin_detail_host_value,
+                                manifest.minHostVersion,
                             ),
-                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        DetailInfoRow(
+                            label = stringResource(R.string.plugin_detail_data_schema_label),
+                            value = "v${manifest.dataSchemaVersion}",
                         )
                     }
                 }
@@ -267,60 +314,23 @@ fun PluginDetailScreen(
                 }
             }
 
-            if (descriptor.status == PluginStatus.UNINSTALLED) {
-                Row(horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.md)) {
-                    Button(
-                        onClick = onReinstall,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(stringResource(R.string.plugin_detail_reinstall))
+            // 破坏性操作单独成区，避免和主操作混在一起被误触。
+            if (descriptor.canToggle || descriptor.status == PluginStatus.UNINSTALLED) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text(
+                    text = stringResource(R.string.plugin_detail_danger_zone),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm)) {
+                    if (descriptor.canToggle) {
+                        TextButton(onClick = { showUninstallDialog = true }) {
+                            Text(stringResource(R.string.plugin_detail_uninstall))
+                        }
                     }
-                    FilledTonalButton(
-                        onClick = { showDeleteDialog = true },
-                        modifier = Modifier.weight(1f),
-                    ) {
+                    TextButton(onClick = { showDeleteDialog = true }) {
                         Text(stringResource(R.string.plugin_detail_delete_data))
                     }
-                }
-            } else {
-                if (descriptor.canToggle || descriptor.isOpenable) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.md)) {
-                        if (descriptor.isOpenable) {
-                            Button(
-                                onClick = onOpenPage,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(stringResource(R.string.plugin_detail_open))
-                            }
-                        }
-                        if (descriptor.canToggle) {
-                            val enabling = descriptor.status != PluginStatus.ENABLED
-                            if (enabling) {
-                                Button(
-                                    onClick = { onToggle(true) },
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(stringResource(R.string.plugin_detail_enable))
-                                }
-                            } else {
-                                FilledTonalButton(
-                                    onClick = { onToggle(false) },
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(stringResource(R.string.plugin_detail_disable))
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (descriptor.canToggle) {
-                    TextButton(onClick = { showUninstallDialog = true }) {
-                        Text(stringResource(R.string.plugin_detail_uninstall))
-                    }
-                }
-                TextButton(onClick = { showDeleteDialog = true }) {
-                    Text(stringResource(R.string.plugin_detail_delete_data))
                 }
             }
         }
@@ -383,6 +393,74 @@ fun PluginDetailScreen(
                     Text(stringResource(R.string.dialog_cancel))
                 }
             },
+        )
+    }
+}
+
+@Composable
+private fun DetailHero(descriptor: PluginDescriptor) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.lg),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .background(
+                    MaterialTheme.colorScheme.primaryContainer,
+                    RoundedCornerShape(20.dp),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(pluginIconRes(descriptor.manifest?.icon)),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(32.dp),
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
+        ) {
+            Text(
+                text = descriptor.displayName,
+                style = MaterialTheme.typography.headlineSmall,
+            )
+            descriptor.manifest?.let { manifest ->
+                Text(
+                    text = stringResource(
+                        R.string.plugin_version_publisher,
+                        manifest.version,
+                        manifest.publisher,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            StatusPill(descriptor.status)
+        }
+    }
+}
+
+/** 键值信息行：标签固定在左侧，值右对齐，长值自动换行。 */
+@Composable
+private fun DetailInfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.md),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.End,
         )
     }
 }

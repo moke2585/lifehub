@@ -32,13 +32,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -123,6 +126,18 @@ private fun MarketplaceScreen(
     onOpenEntry: (String) -> Unit,
     onInstall: (MarketEntry) -> Unit,
 ) {
+    var query by remember { mutableStateOf("") }
+    val entries = remember(state.entries, query) {
+        val keyword = query.trim()
+        if (keyword.isBlank()) {
+            state.entries
+        } else {
+            state.entries.filter { entry ->
+                entry.plugin.name.contains(keyword, ignoreCase = true) ||
+                    entry.plugin.pluginId.contains(keyword, ignoreCase = true)
+            }
+        }
+    }
     Scaffold(
         topBar = {
             LifeHubTopBar(
@@ -205,6 +220,10 @@ private fun MarketplaceScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        Spacer(modifier = Modifier.size(LifeHubSpacing.lg))
+                        FilledTonalButton(onClick = onRefresh) {
+                            Text(stringResource(R.string.market_refresh))
+                        }
                     }
                 }
             }
@@ -217,7 +236,33 @@ private fun MarketplaceScreen(
                 verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.md),
             ) {
                 item { IndexStatusBanner(state) }
-                items(state.entries, key = { it.plugin.pluginId }) { entry ->
+                item {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        leadingIcon = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_search),
+                                contentDescription = null,
+                            )
+                        },
+                        placeholder = { Text(stringResource(R.string.market_search_placeholder)) },
+                        shape = MaterialTheme.shapes.medium,
+                    )
+                }
+                if (entries.isEmpty()) {
+                    item {
+                        Text(
+                            text = stringResource(R.string.market_search_empty, query.trim()),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = LifeHubSpacing.xl),
+                        )
+                    }
+                }
+                items(entries, key = { it.plugin.pluginId }) { entry ->
                     MarketEntryCard(
                         entry = entry,
                         onClick = { onOpenEntry(entry.plugin.pluginId) },
@@ -292,7 +337,9 @@ private fun MarketEntryCard(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_market),
+                        painter = painterResource(
+                            pluginIconRes(entry.plugin.pluginId.substringAfterLast('.')),
+                        ),
                         contentDescription = null,
                         modifier = Modifier.size(24.dp),
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -328,6 +375,13 @@ private fun MarketEntryCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error,
                     )
+                    if (entry.status == MarketStatus.SIGNER_MISMATCH) {
+                        Text(
+                            text = stringResource(R.string.market_signer_mismatch_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 Text(
                     text = capabilitySummary(entry.plugin.capabilities),

@@ -32,6 +32,9 @@ object LifeHubContentWidth {
     val expanded = 32.dp
     val maxContent = 720.dp
     val maxHome = 960.dp
+
+    /** 表单页在宽屏下的最大宽度：输入框拉满整屏会让填写变得吃力。 */
+    val maxForm = 560.dp
 }
 
 /**
@@ -45,12 +48,22 @@ object LifeHubSizes {
     val touchTarget = 48.dp
     val button = 48.dp
     val buttonCompact = 40.dp
+    val fab = 56.dp
     val divider = 1.dp
     val statusDot = 6.dp
     val emptyStateIcon = 96.dp
     val listRowSingle = 56.dp
     val listRowDouble = 72.dp
     val listRowTriple = 88.dp
+
+    /** 工具卡图标徽章：比列表行徽章更大，撑起卡片的视觉重心。 */
+    val cardIcon = 56.dp
+
+    /** 主页 hero 插画。 */
+    val heroArt = 112.dp
+
+    /** 记录行的分类色块。 */
+    val rowLeading = 44.dp
 }
 
 /**
@@ -59,10 +72,10 @@ object LifeHubSizes {
  */
 internal val LifeHubShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(32.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(36.dp),
 )
 
 /**
@@ -71,22 +84,22 @@ internal val LifeHubShapes = Shapes(
  */
 object LifeHubExpressiveShapes {
     val hero = RoundedCornerShape(
-        topStart = 36.dp,
-        topEnd = 36.dp,
-        bottomEnd = 12.dp,
-        bottomStart = 36.dp,
+        topStart = 40.dp,
+        topEnd = 40.dp,
+        bottomEnd = 16.dp,
+        bottomStart = 40.dp,
     )
     val tool = RoundedCornerShape(
-        topStart = 28.dp,
-        topEnd = 28.dp,
-        bottomEnd = 28.dp,
-        bottomStart = 12.dp,
+        topStart = 32.dp,
+        topEnd = 32.dp,
+        bottomEnd = 32.dp,
+        bottomStart = 14.dp,
     )
     val badge = RoundedCornerShape(
-        topStart = 18.dp,
-        topEnd = 18.dp,
-        bottomEnd = 18.dp,
-        bottomStart = 6.dp,
+        topStart = 20.dp,
+        topEnd = 20.dp,
+        bottomEnd = 20.dp,
+        bottomStart = 8.dp,
     )
     val pill = CircleShape
 }
@@ -121,4 +134,10 @@ object LifeHubMotion {
 /** 数字与金额使用等宽数字，保证纵向对齐。 */
 object LifeHubType {
     val tabularNumbers = TextStyle(fontFeatureSettings = "tnum")
+
+    /** 记录行金额：比标题更醒目，靠右对齐时数字列不会抖动。 */
+    val amount = TextStyle(fontFeatureSettings = "tnum")
+
+    /** 指标卡主数值。 */
+    val metricHero = TextStyle(fontFeatureSettings = "tnum")
 }

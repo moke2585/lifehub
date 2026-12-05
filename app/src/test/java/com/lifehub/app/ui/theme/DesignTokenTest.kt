@@ -40,10 +40,10 @@ class DesignTokenTest {
     @Test
     fun shapesStayInRoundedScale() {
         assertEquals(RoundedCornerShape(8.dp), LifeHubShapes.extraSmall)
-        assertEquals(RoundedCornerShape(12.dp), LifeHubShapes.small)
-        assertEquals(RoundedCornerShape(18.dp), LifeHubShapes.medium)
-        assertEquals(RoundedCornerShape(24.dp), LifeHubShapes.large)
-        assertEquals(RoundedCornerShape(32.dp), LifeHubShapes.extraLarge)
+        assertEquals(RoundedCornerShape(14.dp), LifeHubShapes.small)
+        assertEquals(RoundedCornerShape(20.dp), LifeHubShapes.medium)
+        assertEquals(RoundedCornerShape(28.dp), LifeHubShapes.large)
+        assertEquals(RoundedCornerShape(36.dp), LifeHubShapes.extraLarge)
     }
 
     @Test
