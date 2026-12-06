@@ -2009,7 +2009,7 @@ private fun PluginDonutChartView(
                                 )
                             }
                             Text(
-                                text = "${(segment.ratio * 100).roundToInt()}%",
+                                text = chartPercentLabel(segment.ratio),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -2045,7 +2045,7 @@ private fun PluginDonutChartView(
                         )
                         Spacer(modifier = Modifier.width(LifeHubSpacing.md))
                         Text(
-                            text = "${(segment.ratio * 100).roundToInt()}%",
+                            text = chartPercentLabel(segment.ratio),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -2054,6 +2054,12 @@ private fun PluginDonutChartView(
             }
         }
     }
+}
+
+/** 非零分片占比不足 1% 时显示 <1%，避免「有金额却显示 0%」的歧义。 */
+private fun chartPercentLabel(ratio: Float): String {
+    val percent = (ratio * 100).roundToInt()
+    return if (percent == 0 && ratio > 0f) "<1%" else "$percent%"
 }
 
 @Composable
