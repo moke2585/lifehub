@@ -261,10 +261,6 @@ sealed class PluginNode {
         val multiline: Boolean = false,
         /** 键盘搜索/完成时触发的动作；提供时输入框显示搜索键。 */
         val action: PluginAction? = null,
-        /**
-         * v2：输入框右侧内联提交按钮文案；仅在提供 [action] 且单行时渲染。
-         */
-        val submitLabel: String? = null,
         /** 页面打开时自动聚焦，适合金额、标题等首要输入。 */
         val autofocus: Boolean = false,
         /** v2：提交前校验；不通过时宿主显示内联错误并阻止动作。 */
