@@ -108,6 +108,7 @@ CI 会在 `:dev-harness:validatePlugins` 之前执行该命令；生成结果与
 | 节点 | 新字段 | 说明 |
 |---|---|---|
 | `input` | `validation` | `{ min?, max?, minLength?, maxLength?, pattern?, message? }`；提交前校验，失败时宿主显示内联错误并阻止动作 |
+| `input` | `submitLabel` | 输入框右侧内联提交按钮文案；仅在提供 `action` 且单行时渲染，点击等同于键盘提交 |
 | `recordList` / `cardList` | `loadMoreAction`、`loadMoreLabel` | 列表末尾的「加载更多」；宿主触发时附带 `offset` 参数（当前已展示条目数） |
 
 ### 数据源条目的 v2 字段

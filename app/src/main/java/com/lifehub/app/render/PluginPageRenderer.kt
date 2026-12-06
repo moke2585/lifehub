@@ -903,6 +903,23 @@ private fun PluginInputField(
         maxLines = if (node.multiline) 8 else 1,
         isError = error != null,
         supportingText = error?.let { message -> { Text(message) } },
+        trailingIcon = if (canSubmit && !node.submitLabel.isNullOrBlank()) {
+            {
+                TextButton(
+                    onClick = { onSubmit?.invoke() },
+                    modifier = Modifier.height(40.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                ) {
+                    Text(
+                        text = node.submitLabel.orEmpty(),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                    )
+                }
+            }
+        } else {
+            null
+        },
         shape = MaterialTheme.shapes.medium,
         textStyle = MaterialTheme.typography.bodyLarge,
         keyboardOptions = KeyboardOptions(

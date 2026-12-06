@@ -654,6 +654,26 @@ object PluginPageValidator {
                         checkText(node.label, "输入框标签", PluginSchemaLimits.MAX_PAGE_TITLE_LENGTH)
                         checkText(node.placeholder, "输入框占位符", PluginSchemaLimits.MAX_TEXT_LENGTH)
                         node.action?.let { validateAction(it) }
+                        node.submitLabel?.let { submitLabel ->
+                            requireV2("input.submitLabel")
+                            checkText(
+                                submitLabel,
+                                "输入框提交按钮文案",
+                                PluginSchemaLimits.MAX_BUTTON_LABEL_LENGTH,
+                            )
+                            if (node.action == null) {
+                                report(
+                                    PluginIssueCode.INVALID_INPUT,
+                                    "输入框 ${node.id} 缺少 action，不能渲染内联提交按钮",
+                                )
+                            }
+                            if (node.multiline) {
+                                report(
+                                    PluginIssueCode.INVALID_INPUT,
+                                    "输入框 ${node.id} 为多行，不能渲染内联提交按钮",
+                                )
+                            }
+                        }
                         node.validation?.let { validation ->
                             requireV2("input.validation")
                             validateInputValidation(validation)
