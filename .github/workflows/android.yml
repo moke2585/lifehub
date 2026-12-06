@@ -41,6 +41,9 @@ jobs:
           mv plugin-src/travel ../lifehub-plugin-travel
           rmdir plugin-src
 
+      - name: Check generated v1 pages
+        run: python3 tools/generate_v1_pages.py --check
+
       - uses: actions/setup-java@v6
         with:
           distribution: temurin

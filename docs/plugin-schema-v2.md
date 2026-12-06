@@ -15,6 +15,30 @@
 
 这样旧宿主（只认识 `file`）继续可用，新宿主读取 `fileV2` 获得新能力。导入 ZIP 插件时两条轨道都会校验，缺一即失败；`file` 必须为 schema 1，`fileV2` 必须为 schema 2，且两条轨道的输入 id、数据源 id 与动作引用必须一致。新宿主遇到 `fileV2` 缺失、解析或校验失败时会回退到 `file`。
 
+### 能力协商评估
+
+当前选择只依赖 schema 版本，简单但有两个限制：新增 v3 时 manifest 会继续增加 `fileV3`；同一 schema 版本内的可选能力无法协商。
+
+建议：
+
+- **短期保留 `file` / `fileV2`**，不引入 `hostFeatures`。现有双轨已能覆盖 v1→v2，额外能力协商会扩大 manifest 校验面。
+- **引入 v3 时改为页面变体映射**：
+
+  ```json
+  {
+    "id": "list",
+    "title": "日常账本",
+    "pageVariants": {
+      "1": "pages/list.json",
+      "2": "pages-v2/list.json",
+      "3": "pages-v3/list.json"
+    }
+  }
+  ```
+
+  宿主选择自己支持的最高版本；旧字段 `file` / `fileV2` 作为兼容别名保留。这样不再为每个版本增加固定字段。
+- **`hostFeatures` 暂不采用**。它适合“同一 schema 版本内的可选能力”（例如某个新节点仅在部分宿主可用），但当前新能力都随 schema 版本发布，按版本选择已足够。等出现真正正交的能力再评估，且应放在 `pageVariants` 之后。
+
 ```json
 {
   "id": "edit",
@@ -23,6 +47,36 @@
   "fileV2": "pages-v2/edit.json"
 }
 ```
+
+## 双轨页面生成
+
+插件仓库中的 `pages-v2/` 是唯一源文件，`pages/` 由宿主仓库的 `tools/generate_v1_pages.py` 生成，**不要手工编辑 `pages/`**。
+
+生成规则：
+
+- `pane` 按 `primary`、`secondary` 顺序展平。
+- `cardList` 转为 `recordList`，保留数据源、空态、折叠与 `carryInputs` 等 v1 字段；`columns` 与加载更多字段丢弃（有加载更多时要求覆盖）。
+- `divider` 丢弃；`input.validation`、`recordList.loadMore*` 等 v2 字段移除。
+- `when`、`tabs`、`banner`、`switch`、`slider`、`keyValue`、`progress` 无法无损投影，必须在 v2 页面中提供 `x-v1` 覆盖块：
+
+  ```json
+  {
+    "x-v1": {
+      "nodes": [ /* 旧宿主使用的完整节点树 */ ],
+      "topBarActions": [ /* 可选，与 v2 不同时提供 */ ]
+    }
+  }
+  ```
+
+`x-v1` 只被生成器读取，v2 解析器会忽略该未知字段。
+
+校验：
+
+```powershell
+python tools/generate_v1_pages.py --check
+```
+
+CI 会在 `:dev-harness:validatePlugins` 之前执行该命令；生成结果与仓库不一致时直接失败。
 
 ## 未知节点的降级
 

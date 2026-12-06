@@ -17,3 +17,5 @@ replay_pid*.log
 daemon-stack.txt
 outputs/
 .screenshots/
+__pycache__/
+*.pyc

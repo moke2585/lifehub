@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "pageId": "category-pick",
+  "title": "选择分类",
+  "nodes": [
+    {
+      "type": "recordList",
+      "sourceId": "ledger_categories",
+      "carryInputs": true,
+      "collapsedCount": 6,
+      "emptyTitle": "暂无分类",
+      "emptyMessage": "返回记账页直接输入分类名称即可创建新分类。"
+    }
+  ]
+}

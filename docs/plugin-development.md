@@ -2,7 +2,7 @@
 
 本文面向在 LifeHub 中开发插件的作者。插件页面由 manifest 与页面 schema 描述，宿主使用 Compose 渲染；不执行任意 HTML、脚本或动态 dex/so。插件可以是内置声明式模块、`.lhplugin` 离线包，或独立 headless APK。
 
-当前插件 SDK 为 **v1.0.0**，页面 schema 为 **v1**，APK 插件协议为 **v2**。宿主只接受相同 SDK 主版本的插件；APK 协议宿主兼容 v1/v2。宿主 1.2.2 起为 APK 插件提供摄像头、通知与日历设备服务，见 [插件 API 参考第 9 节](api.md#9-宿主设备服务apk-插件)。
+当前插件 SDK 为 **v1.0.0**，页面 schema 为 **v2**（宿主同时支持 v1 回退轨道），APK 插件协议为 **v2**。宿主只接受相同 SDK 主版本的插件；APK 协议宿主兼容 v1/v2。宿主 1.2.2 起为 APK 插件提供摄像头、通知与日历设备服务，见 [插件 API 参考第 9 节](api.md#9-宿主设备服务apk-插件)。
 
 ## 1. 选择插件形态
 
@@ -81,7 +81,15 @@ com.example.myplugin/
 
 ## 4. 页面与动作
 
-页面节点包括标题、正文、按钮、分组、静态列表、输入框、五星评分、日期条、快捷选择、周期导航、记录列表、指标卡、柱状图、环图、行政区划地图和空/加载态。完整字段与限额见 [plugin-schema-v1.md](plugin-schema-v1.md)。
+页面节点包括标题、正文、按钮、分组、静态列表、输入框、五星评分、日期条、快捷选择、周期导航、记录列表、指标卡、柱状图、环图、行政区划地图和空/加载态。完整字段与限额见 [plugin-schema-v1.md](plugin-schema-v1.md)；条件容器、分栏、卡片网格、开关、滑杆等 v2 节点见 [plugin-schema-v2.md](plugin-schema-v2.md)。
+
+页面 schema 版本口径：
+
+- `PluginSchemaLimits.SUPPORTED_SCHEMA_VERSIONS = {1, 2}`：宿主当前能解析的版本集合。
+- `PluginSchemaLimits.LATEST_SCHEMA_VERSION = 2`：新页面应使用的最高版本。
+- `PluginSchemaLimits.SUPPORTED_SCHEMA_VERSION` 仅为兼容旧代码保留，等同于“最高支持版本”；新代码请使用 `LATEST_SCHEMA_VERSION` 或直接写目标版本，不要用宿主运行时常量生成页面。
+- 双轨发布：`file` 必须为 schema v1，`fileV2` 必须为 schema v2；两条轨道描述同一页面，`pageId`、输入 id、数据源 id 与动作引用必须一致。`pages/` 由 `pages-v2/` 经 `python tools/generate_v1_pages.py` 生成，不要手工维护两份；生成规则与 `x-v1` 覆盖块见 [plugin-schema-v2.md](plugin-schema-v2.md#双轨页面生成)。
+- `plugin-api` 的 golden fixtures（`plugin-api/src/test/resources/fixtures/pages/`）会随 `:plugin-api:test` 在 CI 中执行，用于冻结 v1/v2 解析、校验与契约行为。
 
 `geoMap` 用归一化多边形环绘制省/市/区县地图，支持省界粗线、市县界细线、点亮填充、名称标签与点选；区域可携带 `params`，宿主点选时会自动合并区域 id、名称、层级、父级与省市信息。声明 `zoomable` 后地图支持双指缩放、拖动与复位。
 
@@ -198,7 +206,7 @@ APK 协议 v2 支持大响应分片：单次 Binder 仍为 512 KiB，超过时 p
 | `目录名 ... 与 pluginId ... 不一致` | 文件夹与 manifest ID 不同 | 改成一致 |
 | `页面文件不存在` | `pages[].file` 路径错误 | 检查相对路径与大小写 |
 | `页面文件路径不安全` | 使用了 `..`、绝对路径或反斜杠 | 使用包内相对路径 |
-| `UNSUPPORTED_SCHEMA_VERSION` | 页面 schema 版本不受支持 | 使用当前 `SUPPORTED_SCHEMA_VERSION` |
+| `UNSUPPORTED_SCHEMA_VERSION` | 页面 schema 版本不受支持 | 新页面使用 `LATEST_SCHEMA_VERSION`（当前 2）；旧宿主回退页必须为 1 |
 | `UNKNOWN_CAPABILITY` | 声明了宿主不支持的能力 | 删除或改用已支持能力 |
 | `HOST_VERSION_TOO_LOW` | 插件要求更高的宿主 | 调低 `minHostVersion` 或升级宿主 |
 | `未注册的插件动作` | 使用了 `host` action 但未注册 | 注册 `PluginActionHandler` 或改用 `navigate` |
@@ -230,6 +238,7 @@ APK 协议 v2 支持大响应分片：单次 Binder 仍为 512 KiB，超过时 p
 
 - [插件 API 文档](api.md)
 - [页面 schema v1](plugin-schema-v1.md)
+- [页面 schema v2](plugin-schema-v2.md)
 - [APK 插件契约](apk-plugin-v1.md)
 - [`.lhplugin` v1](lhplugin-v1.md)
 - [备份档案格式 v1](backup-format.md)
