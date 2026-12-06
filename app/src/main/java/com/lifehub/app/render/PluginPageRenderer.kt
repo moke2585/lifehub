@@ -905,10 +905,10 @@ private fun PluginInputField(
         supportingText = error?.let { message -> { Text(message) } },
         trailingIcon = if (canSubmit && !node.submitLabel.isNullOrBlank()) {
             {
-                TextButton(
+                FilledTonalButton(
                     onClick = { onSubmit?.invoke() },
                     modifier = Modifier.height(40.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
                 ) {
                     Text(
                         text = node.submitLabel.orEmpty(),
