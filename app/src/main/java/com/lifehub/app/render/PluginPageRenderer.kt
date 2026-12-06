@@ -1908,6 +1908,18 @@ private fun PluginDonutChartView(
     val segments = data?.segments.orEmpty()
     if (segments.isEmpty()) return
 
+    // 第 5 名出现并列时把它一起留在右侧图例，避免同值分类被拆到下方独立区域。
+    val legendCount = remember(segments) {
+        var count = minOf(5, segments.size)
+        if (count < segments.size) {
+            val boundary = segments[count - 1].value
+            while (count < segments.size && segments[count].value == boundary) {
+                count++
+            }
+        }
+        count
+    }
+
     val reduceMotion = LocalReduceMotion.current
     val growth = remember(segments) { Animatable(if (reduceMotion) 1f else 0f) }
     LaunchedEffect(segments) {
@@ -1984,7 +1996,7 @@ private fun PluginDonutChartView(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm),
                 ) {
-                    segments.take(5).forEachIndexed { index, segment ->
+                    segments.take(legendCount).forEachIndexed { index, segment ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
@@ -2017,9 +2029,9 @@ private fun PluginDonutChartView(
                     }
                 }
             }
-            if (segments.size > 5) {
+            if (segments.size > legendCount) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                segments.drop(5).forEachIndexed { index, segment ->
+                segments.drop(legendCount).forEachIndexed { index, segment ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -2028,7 +2040,7 @@ private fun PluginDonutChartView(
                             modifier = Modifier
                                 .size(8.dp)
                                 .background(
-                                    color = palette[(index + 5) % palette.size],
+                                    color = palette[(index + legendCount) % palette.size],
                                     shape = CircleShape,
                                 ),
                         )
