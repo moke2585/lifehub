@@ -1854,7 +1854,8 @@ private fun PluginBarChartView(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Bottom,
                     ) {
-                        if (bars.size <= 12 || selected) {
+                        // 默认只显示柱形，点选后再显示金额，避免与「点选查看金额」的交互重复。
+                        if (selected) {
                             Text(
                                 text = bar.value,
                                 style = MaterialTheme.typography.labelSmall.merge(
