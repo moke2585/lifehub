@@ -56,6 +56,12 @@
     <string name="apk_launch_blocked_open">去开启</string>
     <string name="apk_launch_blocked_retry">重新检测</string>
     <string name="apk_launch_blocked_close">关闭</string>
+    <string name="apk_restricted_title">%1$d 个插件已安装但受限</string>
+    <string name="apk_restricted_card_message">点此查看原因并重新检测。</string>
+    <string name="apk_restricted_dialog_title">插件已安装但受限</string>
+    <string name="apk_restricted_message">以下插件已安装，但元数据或页面资产校验未通过，当前无法使用。可尝试重新安装或升级插件后重新检测。</string>
+    <string name="apk_restricted_reason_metadata">插件协议或静态元数据不兼容，请升级插件。</string>
+    <string name="apk_restricted_reason_assets">插件页面资产读取失败，请重新安装插件。</string>
     <string name="apk_launch_hint_vivo">应用信息 → 权限 → 关联启动</string>
     <string name="apk_launch_hint_xiaomi">应用信息 → 权限管理 → 关联启动/自启动</string>
     <string name="apk_launch_hint_huawei">应用启动管理 → 手动管理 → 关联启动</string>

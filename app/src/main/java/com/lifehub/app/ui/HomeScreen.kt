@@ -95,6 +95,7 @@ import com.lifehub.app.BuildConfig
 import com.lifehub.app.R
 import com.lifehub.app.plugin.PluginRegistryState
 import com.lifehub.app.plugin.apk.ApkLaunchBlock
+import com.lifehub.app.plugin.apk.ApkRestrictionReason
 import com.lifehub.app.plugin.apk.PluginLaunchSettings
 import com.lifehub.app.update.AppUpdateRelease
 import com.lifehub.app.update.AppUpdateState
@@ -663,6 +664,9 @@ private fun PluginHomeContent(
                 item {
                     ApkLaunchBlockedCard(
                         count = apkLaunchBlocks.size,
+                        startBlockedOnly = apkLaunchBlocks.all {
+                            it.reason == ApkRestrictionReason.START_BLOCKED
+                        },
                         onClick = { showLaunchGuide = true },
                     )
                 }
@@ -902,6 +906,7 @@ private fun PluginHomeContent(
 @Composable
 private fun ApkLaunchBlockedCard(
     count: Int,
+    startBlockedOnly: Boolean,
     onClick: () -> Unit,
 ) {
     Card(
@@ -925,11 +930,24 @@ private fun ApkLaunchBlockedCard(
                 verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.xxs),
             ) {
                 Text(
-                    text = stringResource(R.string.apk_launch_blocked_title, count),
+                    text = stringResource(
+                        if (startBlockedOnly) {
+                            R.string.apk_launch_blocked_title
+                        } else {
+                            R.string.apk_restricted_title
+                        },
+                        count,
+                    ),
                     style = MaterialTheme.typography.titleSmall,
                 )
                 Text(
-                    text = stringResource(R.string.apk_launch_blocked_card_message),
+                    text = stringResource(
+                        if (startBlockedOnly) {
+                            R.string.apk_launch_blocked_card_message
+                        } else {
+                            R.string.apk_restricted_card_message
+                        },
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -949,41 +967,71 @@ private fun ApkLaunchGuideDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val hasStartBlocked = blocks.any { it.reason == ApkRestrictionReason.START_BLOCKED }
+    val hasRestricted = blocks.any { it.reason != ApkRestrictionReason.START_BLOCKED }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.apk_launch_blocked_dialog_title)) },
+        title = {
+            Text(
+                stringResource(
+                    if (hasStartBlocked) {
+                        R.string.apk_launch_blocked_dialog_title
+                    } else {
+                        R.string.apk_restricted_dialog_title
+                    },
+                ),
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm)) {
-                Text(
-                    text = stringResource(R.string.apk_launch_blocked_message),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(
-                    text = stringResource(
-                        R.string.apk_launch_blocked_hint,
-                        stringResource(apkLaunchHintRes()),
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (hasStartBlocked) {
+                    Text(
+                        text = stringResource(R.string.apk_launch_blocked_message),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.apk_launch_blocked_hint,
+                            stringResource(apkLaunchHintRes()),
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (hasRestricted) {
+                    Text(
+                        text = stringResource(R.string.apk_restricted_message),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
                 blocks.forEach { block ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = block.label,
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        TextButton(
-                            onClick = {
-                                PluginLaunchSettings.open(context, block.packageName)
-                            },
-                        ) {
-                            Text(stringResource(R.string.apk_launch_blocked_open))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = block.label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (block.reason != ApkRestrictionReason.START_BLOCKED) {
+                                Text(
+                                    text = stringResource(apkRestrictionReasonRes(block.reason)),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        if (block.reason == ApkRestrictionReason.START_BLOCKED) {
+                            TextButton(
+                                onClick = {
+                                    PluginLaunchSettings.open(context, block.packageName)
+                                },
+                            ) {
+                                Text(stringResource(R.string.apk_launch_blocked_open))
+                            }
                         }
                     }
                 }
@@ -1005,6 +1053,13 @@ private fun ApkLaunchGuideDialog(
             }
         },
     )
+}
+
+@StringRes
+private fun apkRestrictionReasonRes(reason: ApkRestrictionReason): Int = when (reason) {
+    ApkRestrictionReason.METADATA_INVALID -> R.string.apk_restricted_reason_metadata
+    ApkRestrictionReason.ASSETS_UNREADABLE -> R.string.apk_restricted_reason_assets
+    ApkRestrictionReason.START_BLOCKED -> R.string.apk_launch_blocked_card_message
 }
 
 @StringRes

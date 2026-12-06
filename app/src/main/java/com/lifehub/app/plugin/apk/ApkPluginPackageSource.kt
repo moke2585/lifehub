@@ -2,7 +2,10 @@ package com.lifehub.app.plugin.apk
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.content.pm.ProviderInfo
+import android.content.res.AssetManager
 import android.net.Uri
 import android.os.Bundle
 import android.util.Base64
@@ -16,6 +19,7 @@ import com.lifehub.pluginapi.PluginDescriptor
 import com.lifehub.pluginapi.PluginManifestParser
 import com.lifehub.pluginapi.PluginPageDataRequest
 import com.lifehub.pluginapi.PluginPathRules
+import com.lifehub.pluginapi.PluginSchemaLimits
 import com.lifehub.app.plugin.PluginPackageSource
 import com.lifehub.app.plugin.PluginPackageTrust
 import java.io.InputStream
@@ -33,10 +37,27 @@ data class ApkPluginHandle(
     val signerFingerprint: String,
     /** 系统首次安装时间，用于识别卸载重装后需要重新迁移数据。 */
     val firstInstallTime: Long,
+    /**
+     * APK 内静态资产根目录；为 null 表示没有静态元数据的旧插件，
+     * manifest 与页面仍通过 provider 读取。
+     */
+    val assetsRoot: String? = null,
 )
 
+/** 「已安装但受限」的具体原因，用于给出可操作的状态说明。 */
+enum class ApkRestrictionReason {
+    /** 系统限制了插件进程启动（例如 vivo 关闭关联启动）。 */
+    START_BLOCKED,
+
+    /** 静态元数据缺失字段、协议不兼容或与 manifest 不一致。 */
+    METADATA_INVALID,
+
+    /** 静态元数据存在，但 APK 内的 manifest 或页面资产无法读取。 */
+    ASSETS_UNREADABLE,
+}
+
 /**
- * 已安装、能被包管理器发现，但被系统限制启动的插件。
+ * 已安装、能被包管理器发现，但当前不可用的插件。
  *
  * 部分厂商 ROM（如 vivo）默认关闭插件的「关联启动」权限，宿主调用
  * provider 时系统不会拉起插件进程，表现为 `Unknown authority`。
@@ -45,13 +66,17 @@ data class ApkLaunchBlock(
     val packageName: String,
     val label: String,
     val authority: String,
+    val reason: ApkRestrictionReason = ApkRestrictionReason.START_BLOCKED,
 )
 
 /**
- * 通过自定义 intent + ContentProvider 发现已安装的 APK 插件。
+ * 发现并访问已安装的 APK 插件。
  *
- * 页面仍由宿主渲染；action/data/备份通过 Binder 调用插件 provider，
- * provider 内部使用自己的 SQLite 数据库。
+ * 新插件在 APK 的 `<application>` 中声明静态元数据，宿主只读包信息与
+ * 已签名 APK 的 assets 完成发现和页面加载，不启动插件进程；action、data、
+ * 备份等操作才按需连接 ContentProvider。
+ *
+ * 没有静态元数据的旧插件继续走 provider 发现作为兼容回退。
  */
 class ApkPluginPackageSource(
     private val context: Context,
@@ -64,9 +89,12 @@ class ApkPluginPackageSource(
     @Volatile
     private var handles: Map<String, ApkPluginHandle>? = null
 
+    private val assetManagers = mutableMapOf<String, AssetManager>()
+    private val blockLock = Any()
+
     private val _launchBlocks = MutableStateFlow<List<ApkLaunchBlock>>(emptyList())
 
-    /** 被系统限制启动的插件列表，用于在界面上引导用户开启关联启动。 */
+    /** 已安装但受限的插件列表，用于在界面上说明原因并提供重试路径。 */
     val launchBlocks: StateFlow<List<ApkLaunchBlock>> = _launchBlocks.asStateFlow()
 
     override fun pluginIds(): List<String> = discover().keys.sorted()
@@ -83,6 +111,19 @@ class ApkPluginPackageSource(
     override fun open(pluginId: String, relativePath: String): InputStream? {
         if (!PluginPathRules.isSafeRelativePath(relativePath)) return null
         val handle = discover()[pluginId] ?: return null
+        val assetsRoot = handle.assetsRoot
+        if (assetsRoot != null) {
+            val bytes = readAssetBytes(
+                packageName = handle.packageName,
+                path = "$assetsRoot/$relativePath",
+                limit = PluginSchemaLimits.MAX_PAGE_BYTES,
+            )
+            if (bytes == null) {
+                markRestricted(handle, ApkRestrictionReason.ASSETS_UNREADABLE)
+                return null
+            }
+            return bytes.inputStream()
+        }
         val method = when (relativePath) {
             MANIFEST_FILE -> PluginApkProtocol.METHOD_MANIFEST
             SIGNATURE_FILE -> return null
@@ -95,6 +136,7 @@ class ApkPluginPackageSource(
 
     fun refresh() {
         handles = null
+        synchronized(assetManagers) { assetManagers.clear() }
     }
 
     /** 拉起系统卸载界面；APK 插件只能由系统包管理器删除。 */
@@ -126,8 +168,13 @@ class ApkPluginPackageSource(
         if (payload.toByteArray(Charsets.UTF_8).size > PluginApkProtocol.MAX_PAYLOAD_BYTES) {
             return PluginActionResult.Failure("插件请求超过 Binder 负载上限")
         }
-        val json = call(handle, PluginApkProtocol.METHOD_ACTION, payload)?.json()
-            ?: return PluginActionResult.Failure("插件 APK 没有响应：${request.actionId}")
+        val bundle = call(handle, PluginApkProtocol.METHOD_ACTION, payload)
+            ?: return PluginActionResult.Failure(UNREACHABLE_MESSAGE)
+        val json = bundle.json()
+            ?: return PluginActionResult.Failure(
+                bundle.getString(PluginApkProtocol.KEY_ERROR)
+                    ?: "插件 APK 没有响应：${request.actionId}",
+            )
         return runCatching {
             PluginApkProtocol.json.decodeFromString<PluginActionResult>(json)
         }.getOrElse { error ->
@@ -150,10 +197,17 @@ class ApkPluginPackageSource(
                 isError = true,
             )
         }
-        val json = call(handle, PluginApkProtocol.METHOD_DATA, payload)?.json()
+        val bundle = call(handle, PluginApkProtocol.METHOD_DATA, payload)
             ?: return PluginDataResult(
                 emptyTitle = "无法加载",
-                emptyMessage = "插件 APK 没有响应：${request.sourceId}",
+                emptyMessage = UNREACHABLE_MESSAGE,
+                isError = true,
+            )
+        val json = bundle.json()
+            ?: return PluginDataResult(
+                emptyTitle = "无法加载",
+                emptyMessage = bundle.getString(PluginApkProtocol.KEY_ERROR)
+                    ?: "插件 APK 没有响应：${request.sourceId}",
                 isError = true,
             )
         return runCatching {
@@ -179,7 +233,7 @@ class ApkPluginPackageSource(
             return Result.failure(IllegalStateException("备份数据超过 Binder 负载上限"))
         }
         val bundle = call(handle, PluginApkProtocol.METHOD_IMPORT_BACKUP, payload)
-            ?: return Result.failure(IllegalStateException("插件 APK 没有响应"))
+            ?: return Result.failure(IllegalStateException(UNREACHABLE_MESSAGE))
         if (!bundle.getBoolean(PluginApkProtocol.KEY_OK, false)) {
             return Result.failure(
                 IllegalStateException(
@@ -202,10 +256,11 @@ class ApkPluginPackageSource(
         synchronized(this) {
             handles?.let { return it }
             val discovered = linkedMapOf<String, ApkPluginHandle>()
-            val blocked = mutableListOf<ApkLaunchBlock>()
+            val restricted = mutableListOf<ApkLaunchBlock>()
+            val previousBlocks = synchronized(blockLock) { _launchBlocks.value }
             val intent = Intent(PluginApkProtocol.ACTION_DISCOVER)
             val providers = runCatching {
-                packageManager.queryIntentContentProviders(intent, 0)
+                packageManager.queryIntentContentProviders(intent, PackageManager.GET_META_DATA)
             }.getOrElse { error ->
                 log("apk_plugin_query_failed error=${error.message}")
                 emptyList()
@@ -215,67 +270,333 @@ class ApkPluginPackageSource(
                 if (providerInfo.packageName == context.packageName) return@forEach
                 if (!providerInfo.exported) return@forEach
                 val authority = providerInfo.authority ?: return@forEach
-                val acquired = runCatching {
-                    resolver.acquireContentProviderClient(Uri.parse("content://$authority"))
-                        ?.use { true } ?: false
-                }
-                if (acquired.getOrNull() != true) {
-                    // 可被发现却拿不到 provider：通常是系统关闭了该插件的关联启动权限。
-                    blocked += ApkLaunchBlock(
-                        packageName = providerInfo.packageName,
-                        label = applicationLabel(providerInfo),
-                        authority = authority,
+                when (val metadata = staticMetadata(providerInfo.applicationInfo)) {
+                    null -> discoverLegacy(providerInfo, authority, discovered, restricted)
+
+                    is StaticMetadata.Invalid -> {
+                        restricted += restrictedBlock(
+                            providerInfo,
+                            authority,
+                            ApkRestrictionReason.METADATA_INVALID,
+                        )
+                        log(
+                            "apk_plugin_metadata_invalid package=${providerInfo.packageName} " +
+                                "reason=${metadata.detail}",
+                        )
+                    }
+
+                    is StaticMetadata.Present -> discoverStatic(
+                        providerInfo,
+                        authority,
+                        metadata,
+                        discovered,
+                        restricted,
                     )
-                    log(
-                        "apk_plugin_start_blocked package=${providerInfo.packageName} " +
-                            "error=${acquired.exceptionOrNull()?.message}",
-                    )
-                    return@forEach
                 }
-
-                val versionBundle = callRaw(authority, PluginApkProtocol.METHOD_VERSION, null)
-                    ?: return@forEach
-                val version = versionBundle.getInt(PluginApkProtocol.KEY_VERSION, 0)
-                if (!PluginApkProtocol.isCompatible(version)) {
-                    log("apk_plugin_version_unsupported package=${providerInfo.packageName} version=$version")
-                    return@forEach
+            }
+            // 静态发现不会连接 provider，因此重新发现时要保留并复核此前记录的
+            // 启动限制：探测成功视为已恢复，失败则继续展示「已安装但受限」。
+            val discoveredPackages = discovered.values.map { it.packageName }.toSet()
+            previousBlocks.forEach { block ->
+                if (block.reason == ApkRestrictionReason.START_BLOCKED &&
+                    block.packageName in discoveredPackages &&
+                    restricted.none { it.packageName == block.packageName }
+                ) {
+                    if (canReachProvider(block.authority)) {
+                        log("apk_plugin_start_recovered package=${block.packageName}")
+                    } else {
+                        restricted += block
+                        log("apk_plugin_still_blocked package=${block.packageName}")
+                    }
                 }
-
-                val manifestJson = callRaw(authority, PluginApkProtocol.METHOD_MANIFEST, null)
-                    ?.json()
-                    ?: return@forEach
-                val manifest = PluginManifestParser.parse(manifestJson).getOrNull() ?: return@forEach
-                if (discovered.containsKey(manifest.pluginId)) {
-                    log("apk_plugin_duplicate pluginId=${manifest.pluginId}")
-                    return@forEach
-                }
-
-                val signer = ApkPackageInspector.signerFingerprint(
-                    packageManager,
-                    providerInfo.packageName,
-                ) ?: return@forEach
-                discovered[manifest.pluginId] = ApkPluginHandle(
-                    pluginId = manifest.pluginId,
-                    packageName = providerInfo.packageName,
-                    authority = authority,
-                    versionCode = packageVersionCode(providerInfo.packageName),
-                    signerFingerprint = signer,
-                    firstInstallTime = packageFirstInstallTime(providerInfo.packageName),
-                )
             }
             // 空的发现结果不缓存：插件进程可能刚被系统冻结，下一次调用重试。
             handles = discovered.takeIf { it.isNotEmpty() }
-            _launchBlocks.value = blocked
+            synchronized(blockLock) {
+                _launchBlocks.value = restricted.distinctBy { it.packageName }
+            }
             return discovered
         }
     }
+
+    private fun canReachProvider(authority: String): Boolean = runCatching {
+        resolver.acquireContentProviderClient(Uri.parse("content://$authority"))?.use { true }
+            ?: false
+    }.getOrDefault(false)
+
+    /** 新插件：只读包信息与已签名 APK 的 assets，不连接 provider。 */
+    private fun discoverStatic(
+        providerInfo: ProviderInfo,
+        authority: String,
+        metadata: StaticMetadata.Present,
+        discovered: MutableMap<String, ApkPluginHandle>,
+        restricted: MutableList<ApkLaunchBlock>,
+    ) {
+        val packageName = providerInfo.packageName
+        if (discovered.containsKey(metadata.pluginId)) {
+            log("apk_plugin_duplicate pluginId=${metadata.pluginId}")
+            return
+        }
+        val manifestJson = readAssetText(
+            packageName = packageName,
+            path = "${metadata.assetsRoot}/$MANIFEST_FILE",
+            limit = PluginSchemaLimits.MAX_PAGE_BYTES,
+        )
+        if (manifestJson == null) {
+            restricted += restrictedBlock(
+                providerInfo,
+                authority,
+                ApkRestrictionReason.ASSETS_UNREADABLE,
+            )
+            log(
+                "apk_plugin_assets_unreadable package=$packageName " +
+                    "root=${metadata.assetsRoot}",
+            )
+            return
+        }
+        val manifest = PluginManifestParser.parse(manifestJson).getOrNull()
+        if (manifest == null || manifest.pluginId != metadata.pluginId) {
+            restricted += restrictedBlock(
+                providerInfo,
+                authority,
+                ApkRestrictionReason.METADATA_INVALID,
+            )
+            log(
+                "apk_plugin_metadata_mismatch package=$packageName " +
+                    "expected=${metadata.pluginId} actual=${manifest?.pluginId}",
+            )
+            return
+        }
+        val signer = ApkPackageInspector.signerFingerprint(packageManager, packageName)
+            ?: return
+        discovered[manifest.pluginId] = ApkPluginHandle(
+            pluginId = manifest.pluginId,
+            packageName = packageName,
+            authority = authority,
+            versionCode = packageVersionCode(packageName),
+            signerFingerprint = signer,
+            firstInstallTime = packageFirstInstallTime(packageName),
+            assetsRoot = metadata.assetsRoot,
+        )
+    }
+
+    /** 旧插件兼容回退：没有静态元数据时仍通过 provider 发现。 */
+    private fun discoverLegacy(
+        providerInfo: ProviderInfo,
+        authority: String,
+        discovered: MutableMap<String, ApkPluginHandle>,
+        restricted: MutableList<ApkLaunchBlock>,
+    ) {
+        val acquired = runCatching {
+            resolver.acquireContentProviderClient(Uri.parse("content://$authority"))
+                ?.use { true } ?: false
+        }
+        if (acquired.getOrNull() != true) {
+            // 可被发现却拿不到 provider：通常是系统关闭了该插件的关联启动权限。
+            restricted += restrictedBlock(
+                providerInfo,
+                authority,
+                ApkRestrictionReason.START_BLOCKED,
+            )
+            log(
+                "apk_plugin_start_blocked package=${providerInfo.packageName} " +
+                    "error=${acquired.exceptionOrNull()?.message}",
+            )
+            return
+        }
+
+        val versionBundle = callRaw(authority, PluginApkProtocol.METHOD_VERSION, null)
+            ?: run {
+                restricted += restrictedBlock(
+                    providerInfo,
+                    authority,
+                    ApkRestrictionReason.START_BLOCKED,
+                )
+                return
+            }
+        val version = versionBundle.getInt(PluginApkProtocol.KEY_VERSION, 0)
+        if (!PluginApkProtocol.isCompatible(version)) {
+            restricted += restrictedBlock(
+                providerInfo,
+                authority,
+                ApkRestrictionReason.METADATA_INVALID,
+            )
+            log(
+                "apk_plugin_version_unsupported package=${providerInfo.packageName} " +
+                    "version=$version",
+            )
+            return
+        }
+
+        val manifestJson = callRaw(authority, PluginApkProtocol.METHOD_MANIFEST, null)
+            ?.json()
+            ?: run {
+                restricted += restrictedBlock(
+                    providerInfo,
+                    authority,
+                    ApkRestrictionReason.METADATA_INVALID,
+                )
+                return
+            }
+        val manifest = PluginManifestParser.parse(manifestJson).getOrNull()
+            ?: run {
+                restricted += restrictedBlock(
+                    providerInfo,
+                    authority,
+                    ApkRestrictionReason.METADATA_INVALID,
+                )
+                return
+            }
+        if (discovered.containsKey(manifest.pluginId)) {
+            log("apk_plugin_duplicate pluginId=${manifest.pluginId}")
+            return
+        }
+
+        val signer = ApkPackageInspector.signerFingerprint(
+            packageManager,
+            providerInfo.packageName,
+        ) ?: return
+        discovered[manifest.pluginId] = ApkPluginHandle(
+            pluginId = manifest.pluginId,
+            packageName = providerInfo.packageName,
+            authority = authority,
+            versionCode = packageVersionCode(providerInfo.packageName),
+            signerFingerprint = signer,
+            firstInstallTime = packageFirstInstallTime(providerInfo.packageName),
+        )
+    }
+
+    private sealed interface StaticMetadata {
+        data class Present(
+            val pluginId: String,
+            val protocolVersion: Int,
+            val assetsRoot: String,
+        ) : StaticMetadata
+
+        data class Invalid(val detail: String) : StaticMetadata
+    }
+
+    private fun staticMetadata(info: ApplicationInfo?): StaticMetadata? {
+        val metaData = info?.metaData ?: return null
+        val pluginId = metaData.stringValue(PluginApkProtocol.META_PLUGIN_ID)
+        val protocolRaw = metaData.stringValue(PluginApkProtocol.META_PROTOCOL_VERSION)
+        val assetsRoot = metaData.stringValue(PluginApkProtocol.META_ASSETS_ROOT)
+        // 三个字段都没声明视为旧插件，走 provider 回退。
+        if (pluginId == null && protocolRaw == null && assetsRoot == null) return null
+        if (pluginId == null || protocolRaw == null || assetsRoot == null) {
+            return StaticMetadata.Invalid("静态元数据字段不完整")
+        }
+        val protocolVersion = protocolRaw.toIntOrNull()
+            ?: return StaticMetadata.Invalid("协议版本不是整数：$protocolRaw")
+        if (!PluginApkProtocol.isCompatible(protocolVersion)) {
+            return StaticMetadata.Invalid("协议版本不兼容：$protocolVersion")
+        }
+        if (!PluginPathRules.isSafeRelativePath(pluginId)) {
+            return StaticMetadata.Invalid("插件 ID 路径不安全：$pluginId")
+        }
+        if (!PluginPathRules.isSafeRelativePath(assetsRoot)) {
+            return StaticMetadata.Invalid("资产路径不安全：$assetsRoot")
+        }
+        return StaticMetadata.Present(pluginId, protocolVersion, assetsRoot)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun Bundle.stringValue(key: String): String? = when (val value = get(key)) {
+        is String -> value.trim().takeIf { it.isNotEmpty() }
+        is Int -> value.toString()
+        is Long -> value.toString()
+        else -> null
+    }
+
+    private fun restrictedBlock(
+        providerInfo: ProviderInfo,
+        authority: String,
+        reason: ApkRestrictionReason,
+    ): ApkLaunchBlock = ApkLaunchBlock(
+        packageName = providerInfo.packageName,
+        label = applicationLabel(providerInfo),
+        authority = authority,
+        reason = reason,
+    )
+
+    /**
+     * 记录一个「已安装但受限」状态。provider 调用失败时触发，界面据此
+     * 展示提示；插件条目仍保留在列表中，不会被当作未安装。
+     */
+    private fun markRestricted(handle: ApkPluginHandle, reason: ApkRestrictionReason) {
+        val label = applicationLabel(handle.packageName)
+        synchronized(blockLock) {
+            val current = _launchBlocks.value
+            if (current.any { it.packageName == handle.packageName && it.reason == reason }) return
+            _launchBlocks.value = current.filterNot { it.packageName == handle.packageName } +
+                ApkLaunchBlock(
+                    packageName = handle.packageName,
+                    label = label,
+                    authority = handle.authority,
+                    reason = reason,
+                )
+        }
+    }
+
+    /** provider 恢复可用后移除启动限制标记，其余原因保留到下一次发现。 */
+    private fun clearStartBlocked(handle: ApkPluginHandle) {
+        synchronized(blockLock) {
+            val current = _launchBlocks.value
+            val remaining = current.filterNot {
+                it.packageName == handle.packageName &&
+                    it.reason == ApkRestrictionReason.START_BLOCKED
+            }
+            if (remaining.size != current.size) {
+                _launchBlocks.value = remaining
+            }
+        }
+    }
+
+    private fun readAssetText(packageName: String, path: String, limit: Int): String? =
+        readAssetBytes(packageName, path, limit)?.toString(Charsets.UTF_8)
+
+    /** 有界读取 APK 资产，避免损坏或恶意的插件包耗尽宿主内存。 */
+    private fun readAssetBytes(packageName: String, path: String, limit: Int): ByteArray? {
+        val assets = assetManager(packageName) ?: return null
+        return runCatching {
+            assets.open(path).use { input ->
+                val buffer = ByteArray(limit + 1)
+                var total = 0
+                while (total < buffer.size) {
+                    val read = input.read(buffer, total, buffer.size - total)
+                    if (read < 0) break
+                    total += read
+                }
+                if (total > limit) null else buffer.copyOf(total)
+            }
+        }.onFailure { error ->
+            log(
+                "apk_plugin_asset_failed package=$packageName path=$path " +
+                    "error=${error.message}",
+            )
+        }.getOrNull()
+    }
+
+    private fun assetManager(packageName: String): AssetManager? =
+        synchronized(assetManagers) {
+            assetManagers[packageName] ?: runCatching {
+                packageManager.getResourcesForApplication(packageName).assets
+            }.onFailure { error ->
+                log("apk_plugin_assets_failed package=$packageName error=${error.message}")
+            }.getOrNull()?.also { assetManagers[packageName] = it }
+        }
 
     private fun call(
         handle: ApkPluginHandle,
         method: String,
         argument: String?,
     ): Bundle? {
-        val bundle = callRaw(handle.authority, method, argument) ?: return null
+        val bundle = callRaw(handle.authority, method, argument)
+        if (bundle == null) {
+            markRestricted(handle, ApkRestrictionReason.START_BLOCKED)
+            return null
+        }
+        clearStartBlocked(handle)
         val transferId = bundle.getString(PluginApkProtocol.KEY_TRANSFER) ?: return bundle
         return receiveTransfer(handle, transferId, bundle)
     }
@@ -383,7 +704,15 @@ class ApkPluginPackageSource(
             ?.takeIf { it.isNotBlank() }
             ?: info.packageName
 
-    private fun packageVersionCode(packageName: String): Long {        val info = runCatching {
+    private fun applicationLabel(packageName: String): String =
+        runCatching { packageManager.getApplicationInfo(packageName, 0) }
+            .mapCatching { packageManager.getApplicationLabel(it).toString() }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: packageName
+
+    private fun packageVersionCode(packageName: String): Long {
+        val info = runCatching {
             packageManager.getPackageInfo(packageName, 0)
         }.getOrNull() ?: return 0L
         return ApkPackageInspector.versionCode(info)
@@ -397,5 +726,7 @@ class ApkPluginPackageSource(
     private companion object {
         const val MANIFEST_FILE = "manifest.json"
         const val SIGNATURE_FILE = "manifest.sig"
+        const val UNREACHABLE_MESSAGE =
+            "插件已安装但无法连接，请在系统设置中允许关联启动后重试"
     }
 }

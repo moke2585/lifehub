@@ -20,6 +20,16 @@ object PluginApkProtocol {
     /** 插件 provider 用于被宿主发现的 intent action。 */
     const val ACTION_DISCOVER: String = "com.lifehub.plugin.apk.PROVIDER"
 
+    /**
+     * 插件 APK 在 `<application>` 中声明的静态元数据。
+     *
+     * 宿主只读包信息与 APK assets 即可完成发现，不需要启动插件进程；
+     * 缺少任一字段的旧插件继续走 provider 发现回退。
+     */
+    const val META_PLUGIN_ID: String = "com.lifehub.plugin.apk.id"
+    const val META_PROTOCOL_VERSION: String = "com.lifehub.plugin.apk.protocol"
+    const val META_ASSETS_ROOT: String = "com.lifehub.plugin.apk.assets"
+
     const val METHOD_VERSION: String = "version"
     const val METHOD_MANIFEST: String = "manifest"
     const val METHOD_PAGE: String = "page"

@@ -1,6 +1,6 @@
 # ADR-0009：插件静态发现与懒加载 Provider
 
-- 状态：提议（待真机验证）
+- 状态：已接受（Samsung 已验证；vivo 待验证）
 - 日期：2026-12-06
 - 责任人：项目维护者
 - 相关：[ADR-0006](0006-external-plugin-packaging.md)、[ADR-0005](0005-signing-upgrade-and-failure.md)
@@ -143,6 +143,16 @@ queryIntentContentProviders(ACTION_DISCOVER)
 4. **懒加载错误态**：`dispatchAction` / `dispatchData` 区分启动限制，记录并展示 `ApkLaunchBlock`。
 5. **测试**：元数据解析、路径穿越、签名/版本不匹配、重复 pluginId、旧插件回退、provider 首次失败。
 6. **真机验证**：vivo 关闭关联启动、仅开应用列表；Samsung 正常路径；插件升级、卸载重装、备份恢复。
+
+## 验证记录
+
+2026-12-06，Samsung SM-X610（Android 16）：
+
+- 新宿主 Debug：记账 1.8.2、任务清单 1.1.1 静态发现成功，发现阶段没有 `version` / `manifest` / `page` provider 调用；页面按 APK assets 渲染，`data` / action 正常。
+- 冷启动任务清单未拉起插件进程；记账进程仅由既有数据迁移的 `exportBackup` 调用触发，发现流程未连接 provider。
+- 旅迹（无静态元数据）按旧逻辑通过 provider 发现，旧包回退正常。
+- 旧宿主 1.2.4 仍能通过 provider 发现记账 1.8.2 与任务清单 1.1.1，插件升级向后兼容。
+- vivo（关闭关联启动）场景未验证：当前仅连接 Samsung 设备，「已安装但受限」与重试路径需连接 vivo 后补测。
 
 ## 变更方式
 

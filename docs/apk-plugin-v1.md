@@ -23,9 +23,36 @@ PluginRegistry                      TravelApkProvider
   <action android:name="com.lifehub.plugin.apk.PROVIDER" />
   ```
 - 宿主在 `<queries>` 中声明同一 action，Android 11+ 才可见。
-- 宿主用 `PackageManager.queryIntentContentProviders` 发现 provider，再调用 `version`、`manifest` 完成注册。
+- 新宿主用 `PackageManager.queryIntentContentProviders`（`GET_META_DATA`）读取插件静态元数据，再从 `PackageManager.getResourcesForApplication(packageName).assets` 读取 `manifest.json` 与页面，**不启动插件进程**。
+- 没有静态元数据的旧插件继续调用 `version`、`manifest`、`page`，作为兼容回退。
 - provider 的 authority 不写死；宿主使用 `ProviderInfo.authority`。
 - 宿主只接受 `exported=true` 且声明发现 action 的 provider。
+
+### 1.1 静态元数据
+
+插件 APK 的 `<application>` 声明：
+
+```xml
+<meta-data
+    android:name="com.lifehub.plugin.apk.id"
+    android:value="com.lifehub.plugin.ledger" />
+<meta-data
+    android:name="com.lifehub.plugin.apk.protocol"
+    android:value="1" />
+<meta-data
+    android:name="com.lifehub.plugin.apk.assets"
+    android:value="plugins/com.lifehub.plugin.ledger" />
+```
+
+| key | 说明 |
+|---|---|
+| `com.lifehub.plugin.apk.id` | 插件 ID，必须与 `manifest.json` 的 `pluginId` 一致 |
+| `com.lifehub.plugin.apk.protocol` | 该 APK 实际实现的 provider 协议版本，取值受 `PluginApkProtocol.isCompatible` 限制 |
+| `com.lifehub.plugin.apk.assets` | APK 内资产根目录，必须包含 `manifest.json`，页面 `file` / `fileV2` 相对该目录解析 |
+
+- 三个字段必须同时存在；缺失任一字段视为旧插件，走 provider 回退。
+- `assets` 必须是包内安全相对路径（不允许绝对路径、反斜杠、`.`、`..`）。
+- 宿主校验元数据完整性、协议兼容、`manifest.pluginId` 与 `apk.id` 一致、APK 签名可读取；协议或资产异常时插件标记为「已安装但受限」，不会启动 provider。
 
 ## 2. Provider 方法
 
@@ -56,6 +83,14 @@ JSON 序列化使用 `plugin-api` 中的 `PluginActionRequest`、`PluginActionRe
 - 任务清单与记账 provider 显式返回 `1`，不使用分片，保持与旧宿主兼容。
 - 旅迹 provider 返回 `2`，使用分片。
 - 旧宿主只接受 `version == 1`，因此不会发现 v2 插件；这避免旧宿主收到无法解析的分片响应。
+- 静态元数据中的 `protocol` 与 provider `version` 语义一致（记账、任务清单为 `1`，旅迹为 `2`）；新宿主在发现阶段即可完成兼容性判断。
+
+### 3.1 懒加载与受限状态
+
+- 发现、`manifest` 与页面加载只读包信息与 APK assets，不连接 provider。
+- `action`、`data`、`exportBackup`、`importBackup` 在真正需要时才连接 provider。
+- provider 连接失败（例如 vivo 关闭「关联启动」）时，插件条目保留在列表，宿主记录 `ApkLaunchBlock` 并展示「已安装但受限」，提供重新检测与系统设置入口；不删除插件配置，也不视为未安装。
+- 重新发现时宿主会复核此前记录的启动限制：探测成功才清除提示，探测失败继续展示受限状态。
 
 ## 4. 分片传输
 
@@ -132,6 +167,13 @@ Samsung SM-X610 / Android 16，Debug 构建：
 | 旅迹 | 导出 PNG action | 4,392,550 B | 17 |
 
 冷启动主要耗时在拉起插件进程；分片本身在本地进程间通常为 100ms 量级。
+
+2026-12-06 阶段 3（静态发现）Samsung SM-X610 / Android 16，Debug 宿主：
+
+- 记账 1.8.2、任务清单 1.1.1 冷启动发现无 `version` / `manifest` / `page` provider 调用，页面由 APK assets 渲染。
+- 冷启动任务清单未拉起插件进程；记账仅有既有数据迁移的 `exportBackup` 调用，发现阶段未连接 provider。
+- 旅迹（无静态元数据）按旧逻辑通过 provider 发现，旧包回退正常。
+- 旧宿主 1.2.4 仍可通过 provider 发现记账 1.8.2 与任务清单 1.1.1。
 
 ## 10. 宿主设备服务（反向调用）
 
