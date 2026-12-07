@@ -17,5 +17,7 @@
 | [ADR-0007](0007-third-party-distribution.md) | 第三方插件分发与合规边界 | 已接受（待发行负责人复核） | 2026-11-23 |
 | [ADR-0008](0008-market-index-signing.md) | 插件索引审核与签名 | 已接受 | 2026-11-24 |
 | [ADR-0009](0009-plugin-static-discovery.md) | 插件静态发现与懒加载 Provider | 提议（待真机验证） | 2026-12-06 |
+| [ADR-0010](0010-savings-pot.md) | 记账存钱罐与月度结转机制 | 已接受（阶段 0 契约冻结） | 2026-12-07 |
+| [ADR-0011](0011-ai-tool-isolation.md) | AI 工具隔离、数据外发与分级授权 | 提议（草案，待评审） | 2026-12-07 |
 
 首版范围冻结见 [scope-freeze.md](scope-freeze.md)。
