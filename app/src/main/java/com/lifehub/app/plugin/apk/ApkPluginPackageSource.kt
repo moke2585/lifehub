@@ -223,7 +223,16 @@ class ApkPluginPackageSource(
 
     fun exportBackup(pluginId: String): String? {
         val handle = discover()[pluginId] ?: return null
-        return call(handle, PluginApkProtocol.METHOD_EXPORT_BACKUP, null)?.json()
+        val bundle = call(handle, PluginApkProtocol.METHOD_EXPORT_BACKUP, null) ?: return null
+        val json = bundle.json()
+        if (json == null) {
+            // 把插件侧的明确错误（如超过 Binder 负载上限）传给备份界面，
+            // 避免用户只看到“无法导出”而不知道具体原因。
+            val message = bundle.getString(PluginApkProtocol.KEY_ERROR)
+            if (!message.isNullOrBlank()) throw IllegalStateException(message)
+            return null
+        }
+        return json
     }
 
     fun importBackup(pluginId: String, payload: String): Result<Unit> {

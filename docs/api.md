@@ -175,10 +175,13 @@ interface PluginStorage {
     fun count(collection: String): Int
     fun collections(): List<String>
     fun clear()
+    fun <T> transaction(block: () -> T): T = block()
 }
 ```
 
 `PluginRecord`：`collection`、`id`、`payload`、`createdAt`、`updatedAt`。payload 由插件自行编码（推荐 JSON），宿主不解析。
+
+`transaction` 默认直接执行；支持事务的实现覆盖后保证块内写入全部提交或全部回滚。允许嵌套，内层异常会回滚整个外层事务。月结、核销等多集合写入必须使用事务。
 
 ### 限额 `PluginStorageLimits`
 

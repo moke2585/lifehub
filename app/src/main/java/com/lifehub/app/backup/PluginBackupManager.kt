@@ -171,7 +171,13 @@ class PluginBackupManager(
             ) {
                 throw BackupException("插件 ${descriptor.displayName} 当前不可导入")
             }
-            if (manifest.dataSchemaVersion != info.dataSchemaVersion) {
+            val schemaCompatible = if (descriptor.source == PluginSource.EXTERNAL_APK) {
+                // APK 插件自行负责旧版本备份迁移，宿主只拒绝未来版本。
+                info.dataSchemaVersion <= manifest.dataSchemaVersion
+            } else {
+                manifest.dataSchemaVersion == info.dataSchemaVersion
+            }
+            if (!schemaCompatible) {
                 throw BackupException(
                     "插件 ${descriptor.displayName} 的数据版本不兼容：" +
                         "备份为 v${info.dataSchemaVersion}，当前为 v${manifest.dataSchemaVersion}",
@@ -319,10 +325,10 @@ class PluginBackupManager(
         }
         val manifest = descriptor.manifest
             ?: throw BackupException("插件 ${descriptor.pluginId} 的清单不可用")
-        if (snapshot.dataSchemaVersion != manifest.dataSchemaVersion) {
+        if (snapshot.dataSchemaVersion !in 1..manifest.dataSchemaVersion) {
             throw BackupException(
                 "插件 ${descriptor.displayName} 的数据版本不兼容：" +
-                    "备份为 v${snapshot.dataSchemaVersion}，当前为 v${manifest.dataSchemaVersion}",
+                    "备份为 v${snapshot.dataSchemaVersion}，当前支持 1..v${manifest.dataSchemaVersion}",
             )
         }
 

@@ -161,6 +161,46 @@ class PluginBackupManagerTest {
     }
 
     @Test
+    fun externalApkAcceptsOlderDataSchemaBackup() {
+        val snapshot = PluginDataSnapshot(
+            pluginId = pluginB.pluginId,
+            dataSchemaVersion = 1,
+            collections = listOf(
+                PluginSnapshotCollection(
+                    collection = "memos",
+                    records = listOf(PluginSnapshotRecord("m1", """{"text":"memo"}""")),
+                ),
+            ),
+        )
+        val bridge = RecordingExternalBackup(PluginApkProtocol.json.encodeToString(snapshot))
+        val currentDescriptor = pluginB.copy(
+            source = PluginSource.EXTERNAL_APK,
+            manifest = pluginB.manifest!!.copy(dataSchemaVersion = 2),
+        )
+        val oldManager = PluginBackupManager(
+            pluginProvider = { listOf(pluginB.copy(source = PluginSource.EXTERNAL_APK)) },
+            storageProvider = { error("APK 插件不应打开宿主存储") },
+            appVersion = "0.1.0",
+            hostVersionCode = 1,
+            externalBackup = bridge,
+        )
+        val backup = oldManager.export(password)
+
+        val currentManager = PluginBackupManager(
+            pluginProvider = { listOf(currentDescriptor) },
+            storageProvider = { error("APK 插件不应打开宿主存储") },
+            appVersion = "0.1.0",
+            hostVersionCode = 1,
+            externalBackup = bridge,
+        )
+        val preview = currentManager.preview(password, backup)
+
+        assertEquals(1, preview.archive.plugins.single().dataSchemaVersion)
+        currentManager.apply(preview)
+        assertTrue(requireNotNull(bridge.imported).contains("\"dataSchemaVersion\":1"))
+    }
+
+    @Test
     fun hostBackupMigratesIntoApkProviderBridge() {
         val backup = manager().export(password)
         val bridge = RecordingExternalBackup(payload = null)

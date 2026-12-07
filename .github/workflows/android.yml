@@ -55,4 +55,4 @@ jobs:
         run: chmod +x gradlew
 
       - name: Unit tests, plugin validation, lint and debug build
-        run: ./gradlew testDebugUnitTest :plugin-runtime:test :plugin-api:test :dev-harness:test :dev-harness:validatePlugins lintDebug assembleDebug --stacktrace
+        run: ./gradlew testDebugUnitTest :plugin-runtime:test :plugin-api:test :plugins:ledger-apk:testDebugUnitTest :dev-harness:test :dev-harness:validatePlugins lintDebug assembleDebug --stacktrace
