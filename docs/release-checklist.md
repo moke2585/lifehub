@@ -1,10 +1,10 @@
-# 发布检查表 v1.2.4
+# 发布检查表 v1.3.0
 
 ## 1. 版本与兼容性
 
 | 项 | 值 |
 |---|---|
-| 应用版本 | `1.2.4`（versionCode 8） |
+| 应用版本 | `1.3.0`（versionCode 9） |
 | 最低 Android | API 26 |
 | 目标 Android | API 36 |
 | ABI | `arm64-v8a` |
@@ -43,6 +43,15 @@
 - [x] `apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk` 通过。
 - [x] 记录 APK SHA-256：`631C39110C0F7C79955C11C4EDBD3F88F42510143993917188AB5B2688F0A481`。
 - [x] 1.1.0 权限确认：`INTERNET`、`REQUEST_INSTALL_PACKAGES` 与 AndroidX 动态接收器权限；无 `debuggable` 标记。
+
+1.3.0 发布构建（2026-12-07，插件静态发现、双轨页面与图表修复）：
+
+- [x] `:dev-harness:validatePlugins` 通过：`packages=5 ok=5 errors=0 warnings=0`。
+- [x] `:app:checkReleasePrerequisites` 通过：`version 1.3.0 (9), plugins=4`。
+- [x] 宿主 Release 工作流通过，签名 APK 8,738,420 字节，versionCode 9、versionName 1.3.0；证书 SHA-256 `215D2A649A4175061A2D26300C9D73A4E30E1A6EAD20E7FFDE41F773DB47BCAA`；SHA-256 `019043BE35F2EF16B15BF84279E336A0A375DCB394780E783DF849FBAF91CBE8`。
+- [x] 记账插件 v1.9.0 发布流水线通过：`ledger-apk-release.apk` 1,079,576 字节，SHA-256 `0932591A9168E456A33919F6457A8C88F4590228D8FC701D3FEDFE4CA138A4A0`。
+- [x] 任务清单插件 v1.2.0 发布流水线通过：`memo-apk-release.apk` 1,045,064 字节，SHA-256 `E023F3FBF205F53E77EDC21C40DC080C93AFBF15DD374A1A04E0BAE2ACBE1069`。
+- [x] GitHub Release 已发布：宿主 v1.3.0、记账 v1.9.0、任务清单 v1.2.0。
 
 1.2.4 发布构建（2026-12-02，记账记录菜单与双色预算条）：
 
