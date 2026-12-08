@@ -1,6 +1,22 @@
 package com.lifehub.app
 
 import android.app.Application
+import com.lifehub.aiharness.AiConversationEngine
+import com.lifehub.aiharness.LlmClient
+import com.lifehub.aiharness.PluginToolExecutor
+import com.lifehub.app.ai.AiAuditStore
+import com.lifehub.app.ai.AiConfirmationStore
+import com.lifehub.app.ai.AiSecretStore
+import com.lifehub.app.ai.AiSettingsStore
+import com.lifehub.app.ai.AiToolAuthorizer
+import com.lifehub.app.ai.AiToolCatalog
+import com.lifehub.app.ai.AiToolGrantStore
+import com.lifehub.app.ai.AiToolRefreshBus
+import com.lifehub.app.ai.KeystoreAiSecretStore
+import com.lifehub.app.ai.OpenAiCompatibleLlmClient
+import com.lifehub.app.ai.PluginToolExecutorImpl
+import com.lifehub.app.ai.SharedPreferencesAiConfirmationStore
+import com.lifehub.app.ai.SharedPreferencesAiToolGrantStore
 import com.lifehub.app.backup.PluginBackupManager
 import com.lifehub.app.backup.ExternalPluginBackup
 import com.lifehub.app.capability.PluginCapabilityBroker
@@ -42,7 +58,9 @@ import com.lifehub.pluginapi.HostInfo
 import com.lifehub.pluginapi.PluginApiVersion
 import com.lifehub.pluginapi.PluginLifecycleHandler
 import com.lifehub.pluginapi.PluginPathRules
+import com.lifehub.pluginapi.PluginSource
 import java.io.File
+import java.io.InputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -208,6 +226,7 @@ class LifeHubApplication : Application() {
             onQuarantine = { pluginId ->
                 pluginRegistry.setEnabled(pluginId, false)
                 capabilityGrants.revokeAll(pluginId)
+                aiToolGrants.revokeAll(pluginId)
                 AppLog.event(AppLog.Category.PLUGIN, "plugin_quarantined", pluginId)
             },
         )
@@ -233,6 +252,102 @@ class LifeHubApplication : Application() {
         PluginCapabilityBroker(
             descriptorProvider = { pluginId -> pluginRegistry.plugin(pluginId) },
             grants = capabilityGrants,
+        )
+    }
+
+    val aiToolGrants: AiToolGrantStore by lazy {
+        SharedPreferencesAiToolGrantStore(
+            getSharedPreferences(AI_TOOL_PREFERENCES, MODE_PRIVATE),
+        )
+    }
+
+    val aiToolRefreshBus: AiToolRefreshBus by lazy { AiToolRefreshBus() }
+
+    val aiSettings: AiSettingsStore by lazy {
+        AiSettingsStore(
+            preferences = getSharedPreferences(AI_SETTINGS_PREFERENCES, MODE_PRIVATE),
+            allowInsecure = BuildConfig.DEBUG,
+        )
+    }
+
+    val aiSecretStore: AiSecretStore by lazy {
+        KeystoreAiSecretStore(getSharedPreferences(AI_SECRET_PREFERENCES, MODE_PRIVATE))
+    }
+
+    /** 进程内审计缓冲，仅保存调用元数据；设置页可查看与清空。 */
+    val aiAuditStore: AiAuditStore by lazy { AiAuditStore() }
+
+    /** 待确认写操作，进程重建后恢复确认卡片。 */
+    val aiConfirmationStore: AiConfirmationStore by lazy {
+        SharedPreferencesAiConfirmationStore(
+            getSharedPreferences(AI_CONFIRMATION_PREFERENCES, MODE_PRIVATE),
+        )
+    }
+
+    val aiToolCatalog: AiToolCatalog by lazy {
+        AiToolCatalog(
+            descriptorProvider = {
+                (pluginRegistry.state.value as? PluginRegistryState.Ready)?.plugins.orEmpty()
+            },
+            quarantinedProvider = { pluginId -> pluginHealthMonitor.isQuarantined(pluginId) },
+            openAsset = { pluginId, path, limit ->
+                val descriptor = pluginRegistry.plugin(pluginId)
+                if (descriptor?.source == PluginSource.EXTERNAL_APK) {
+                    apkPluginSource.readAsset(pluginId, path, limit)
+                        ?.toString(Charsets.UTF_8)
+                } else {
+                    pluginPackages.open(pluginId, path)?.use { input ->
+                        readBoundedText(input, limit)
+                    }
+                }
+            },
+            log = { message -> AppLog.event(AppLog.Category.PLUGIN, message) },
+        )
+    }
+
+    val aiToolAuthorizer: AiToolAuthorizer by lazy {
+        AiToolAuthorizer(
+            descriptorProvider = { pluginId -> pluginRegistry.plugin(pluginId) },
+            grants = aiToolGrants,
+            quarantinedProvider = { pluginId -> pluginHealthMonitor.isQuarantined(pluginId) },
+        )
+    }
+
+    val aiToolExecutor: PluginToolExecutor by lazy {
+        PluginToolExecutorImpl(
+            catalogProvider = aiToolCatalog::catalog,
+            authorizer = aiToolAuthorizer,
+            invoke = { request -> apkPluginSource.callAiTool(request) },
+            onRefresh = aiToolRefreshBus::publish,
+            audit = { event ->
+                aiAuditStore.record(event)
+                AppLog.event(
+                    AppLog.Category.PLUGIN,
+                    "ai_tool_${if (event.success) "ok" else "fail"} " +
+                        "plugin=${event.pluginId} tool=${event.toolName} " +
+                        "risk=${event.riskLevel} confirmed=${event.confirmed} " +
+                        "error=${event.errorCode?.name ?: "-"} " +
+                        "durationMs=${event.durationMs}",
+                )
+            },
+            log = { message -> AppLog.event(AppLog.Category.PLUGIN, message) },
+        )
+    }
+
+    val aiLlmClient: LlmClient by lazy {
+        OpenAiCompatibleLlmClient(
+            settingsProvider = aiSettings::current,
+            apiKeyProvider = aiSecretStore::apiKey,
+            allowInsecure = BuildConfig.DEBUG,
+        )
+    }
+
+    /** 会话状态由宿主持有，关闭聊天页后仍保留；设置页可清空。 */
+    val aiConversationEngine: AiConversationEngine by lazy {
+        AiConversationEngine(
+            executor = aiToolExecutor,
+            llm = aiLlmClient,
+            audit = aiAuditStore::record,
         )
     }
 
@@ -300,6 +415,17 @@ class LifeHubApplication : Application() {
 
     private val migrationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private fun readBoundedText(input: InputStream, limit: Int): String? {
+        val buffer = ByteArray(limit + 1)
+        var total = 0
+        while (total < buffer.size) {
+            val read = input.read(buffer, total, buffer.size - total)
+            if (read < 0) break
+            total += read
+        }
+        return if (total > limit) null else String(buffer, 0, total, Charsets.UTF_8)
+    }
+
     override fun onCreate() {
         super.onCreate()
         AppLog.event(AppLog.Category.STARTUP, "application_created")
@@ -316,6 +442,10 @@ class LifeHubApplication : Application() {
     private companion object {
         const val PLUGIN_STATE_PREFERENCES = "plugin_state"
         const val CAPABILITY_PREFERENCES = "plugin_capabilities"
+        const val AI_TOOL_PREFERENCES = "ai_tool_grants"
+        const val AI_SETTINGS_PREFERENCES = "ai_settings"
+        const val AI_SECRET_PREFERENCES = "ai_secrets"
+        const val AI_CONFIRMATION_PREFERENCES = "ai_confirmations"
         const val TAB_PREFERENCES = "plugin_tabs"
         const val HEALTH_PREFERENCES = "plugin_health"
         const val SIGNER_PREFERENCES = "plugin_signers"

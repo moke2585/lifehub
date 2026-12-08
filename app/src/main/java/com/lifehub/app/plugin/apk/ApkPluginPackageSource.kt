@@ -11,6 +11,10 @@ import android.os.Bundle
 import android.util.Base64
 import com.lifehub.pluginapi.PluginActionRequest
 import com.lifehub.pluginapi.PluginActionResult
+import com.lifehub.pluginapi.PluginAiToolCallRequest
+import com.lifehub.pluginapi.PluginAiToolCallResponse
+import com.lifehub.pluginapi.PluginAiToolErrorCodes
+import com.lifehub.pluginapi.PluginAiToolErrorPayload
 import com.lifehub.pluginapi.PluginApkProtocol
 import com.lifehub.pluginapi.PluginApkTransfer
 import com.lifehub.pluginapi.PluginDataResult
@@ -139,6 +143,17 @@ class ApkPluginPackageSource(
         synchronized(assetManagers) { assetManagers.clear() }
     }
 
+    /**
+     * 只读 APK 静态资产，用于 AI 工具 schema 等不启动插件进程的读取。
+     * 没有静态元数据的旧插件返回 null，不回退到 provider。
+     */
+    fun readAsset(pluginId: String, relativePath: String, limit: Int): ByteArray? {
+        if (!PluginPathRules.isSafeRelativePath(relativePath)) return null
+        val handle = discover()[pluginId] ?: return null
+        val assetsRoot = handle.assetsRoot ?: return null
+        return readAssetBytes(handle.packageName, "$assetsRoot/$relativePath", limit)
+    }
+
     /** 拉起系统卸载界面；APK 插件只能由系统包管理器删除。 */
     fun requestUninstall(pluginId: String): Boolean {
         val handle = discover()[pluginId] ?: return false
@@ -219,6 +234,30 @@ class ApkPluginPackageSource(
                 isError = true,
             )
         }
+    }
+
+    fun callAiTool(request: PluginAiToolCallRequest): PluginAiToolCallResponse? {
+        val handle = discover()[request.pluginId] ?: return null
+        val payload = PluginApkProtocol.json.encodeToString(request)
+        if (payload.toByteArray(Charsets.UTF_8).size > PluginApkProtocol.MAX_PAYLOAD_BYTES) {
+            return null
+        }
+        val bundle = call(handle, PluginApkProtocol.METHOD_AI_TOOL, payload) ?: return null
+        val json = bundle.getString(PluginApkProtocol.KEY_JSON)
+        val ok = bundle.getBoolean(PluginApkProtocol.KEY_OK, true)
+        if (!ok || json == null) {
+            return PluginAiToolCallResponse(
+                ok = false,
+                error = PluginAiToolErrorPayload(
+                    code = PluginAiToolErrorCodes.INTERNAL_ERROR,
+                    message = bundle.getString(PluginApkProtocol.KEY_ERROR)
+                        ?: "插件 AI 工具没有响应",
+                ),
+            )
+        }
+        return runCatching {
+            PluginApkProtocol.json.decodeFromString<PluginAiToolCallResponse>(json)
+        }.getOrNull()
     }
 
     fun exportBackup(pluginId: String): String? {

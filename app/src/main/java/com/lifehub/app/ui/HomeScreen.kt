@@ -141,6 +141,8 @@ fun HomeScreen(
     onRetryApkDiscovery: () -> Unit = {},
     onOpenDrawer: (() -> Unit)? = null,
     onOpenMarket: (() -> Unit)? = null,
+    onOpenAi: (() -> Unit)? = null,
+    aiRefreshTokens: Map<String, Int> = emptyMap(),
 ) {
     Scaffold(
         modifier = modifier,
@@ -159,6 +161,15 @@ fun HomeScreen(
                     }
                 },
                 actions = {
+                    if (onOpenAi != null) {
+                        IconButton(onClick = onOpenAi) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_hubby_ai),
+                                contentDescription = stringResource(R.string.ai_assistant_title),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
                     IconButton(onClick = onOpenSearch) {
                         Icon(
                             painter = painterResource(R.drawable.ic_search),
@@ -191,6 +202,7 @@ fun HomeScreen(
                 apkLaunchBlocks = apkLaunchBlocks,
                 onRetryApkDiscovery = onRetryApkDiscovery,
                 onOpenMarket = onOpenMarket,
+                aiRefreshTokens = aiRefreshTokens,
                 modifier = contentModifier,
             )
         }
@@ -202,6 +214,7 @@ internal fun HomeDrawer(
     themeAvailable: Boolean,
     updateState: AppUpdateState,
     onTheme: () -> Unit,
+    onAiSettings: () -> Unit,
     onMarket: () -> Unit,
     onImport: () -> Unit,
     onBackup: () -> Unit,
@@ -230,6 +243,11 @@ internal fun HomeDrawer(
                     onClick = onTheme,
                 )
             }
+            DrawerEntry(
+                icon = R.drawable.ic_hubby_ai,
+                label = stringResource(R.string.drawer_ai),
+                onClick = onAiSettings,
+            )
             DrawerEntry(
                 icon = R.drawable.ic_market,
                 label = stringResource(R.string.drawer_market),
@@ -566,6 +584,7 @@ private fun PluginHomeContent(
     apkLaunchBlocks: List<ApkLaunchBlock> = emptyList(),
     onRetryApkDiscovery: () -> Unit = {},
     onOpenMarket: (() -> Unit)? = null,
+    aiRefreshTokens: Map<String, Int> = emptyMap(),
 ) {
     val groups = remember(plugins) { groupPluginsForHome(plugins) }
     val context = LocalContext.current
@@ -679,6 +698,7 @@ private fun PluginHomeContent(
                         loadData = loadWidgetData,
                         onOpen = onPluginWidgetOpen,
                         onEdit = { editingWidgets = true },
+                        refreshTokens = aiRefreshTokens,
                     )
                 }
             }

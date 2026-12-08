@@ -31,6 +31,10 @@ data class PluginManifest(
     val homeWidgets: List<PluginHomeWidget> = emptyList(),
     /** 全局搜索数据源；宿主以 pageId=search 调用该 sourceId。 */
     val search: PluginSearch? = null,
+    /** AI 工具轻量索引；完整 schema 由 [aiToolsFile] 指向。 */
+    val aiTools: List<PluginAiTool> = emptyList(),
+    /** 相对 assets 根的 ai_tools.json 路径；[aiTools] 非空时必填。 */
+    val aiToolsFile: String? = null,
     val dataSchemaVersion: Int = 1,
 )
 

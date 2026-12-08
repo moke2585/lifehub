@@ -4,6 +4,9 @@ import com.lifehub.app.plugin.runtime.archive.PluginArchiveReader
 import com.lifehub.app.plugin.runtime.archive.PluginArchiveResult
 import com.lifehub.pluginapi.HostInfo
 import com.lifehub.pluginapi.PluginAction
+import com.lifehub.pluginapi.PluginAiToolLimits
+import com.lifehub.pluginapi.PluginAiToolManifestValidator
+import com.lifehub.pluginapi.PluginAiToolsFileValidator
 import com.lifehub.pluginapi.PluginHomeWidgetTypes
 import com.lifehub.pluginapi.PluginManifest
 import com.lifehub.pluginapi.PluginManifestParser
@@ -38,6 +41,7 @@ data class PluginPackageReport(
     val issues: List<HarnessIssue>,
     val homeWidgets: List<String> = emptyList(),
     val signerFingerprint: String? = null,
+    val aiTools: List<String> = emptyList(),
 ) {
     val errorCount: Int get() = issues.count { it.severity == IssueSeverity.ERROR }
     val warningCount: Int get() = issues.count { it.severity == IssueSeverity.WARNING }
@@ -196,6 +200,53 @@ class PluginPackageValidator(
             report(IssueSeverity.ERROR, MANIFEST_FILE, "[${issue.code}] ${issue.message}")
         }
 
+        // AI 工具问题只禁用 AI 能力，不影响插件本体，因此统一降级为 WARNING。
+        PluginAiToolManifestValidator.validate(manifest).issues.forEach { issue ->
+            report(IssueSeverity.WARNING, MANIFEST_FILE, "[AI:${issue.code}] ${issue.message}")
+        }
+        if (manifest.aiTools.isNotEmpty()) {
+            val aiFile = manifest.aiToolsFile
+            if (aiFile != null && PluginPathRules.isSafeRelativePath(aiFile)) {
+                val aiFileOnDisk = File(dir, aiFile)
+                when {
+                    !aiFileOnDisk.isFile -> report(
+                        IssueSeverity.WARNING,
+                        aiFile,
+                        "ai_tools.json 不存在，插件 AI 能力将被禁用",
+                    )
+
+                    aiFileOnDisk.length() > PluginAiToolLimits.MAX_FILE_BYTES -> report(
+                        IssueSeverity.WARNING,
+                        aiFile,
+                        "ai_tools.json 大小 ${aiFileOnDisk.length()} 字节超过上限 " +
+                            "${PluginAiToolLimits.MAX_FILE_BYTES}",
+                    )
+
+                    else -> {
+                        val aiRaw = runCatching {
+                            aiFileOnDisk.readText(Charsets.UTF_8)
+                        }.getOrElse { error ->
+                            report(
+                                IssueSeverity.WARNING,
+                                aiFile,
+                                "无法读取 ai_tools.json：${error.message}",
+                            )
+                            null
+                        }
+                        if (aiRaw != null) {
+                            PluginAiToolsFileValidator.validate(manifest, aiRaw).issues.forEach { issue ->
+                                report(
+                                    IssueSeverity.WARNING,
+                                    aiFile,
+                                    "[AI:${issue.code}] ${issue.message}",
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // dataSchemaVersion > 1 时，迁移是否注册由宿主 PluginDataSchemaManager 在运行时强制校验；
         // 静态校验器无法看到 Kotlin 侧的迁移表，因此这里不给出容易误报的 warning。
         if (!signatureVerified && File(dir, SIGNATURE_FILE).exists()) {
@@ -320,6 +371,7 @@ class PluginPackageValidator(
             hostActions = hostActions.toList(),
             dataSources = dataSources.toList(),
             homeWidgets = manifest.homeWidgets.map { "${it.id}(${it.type})" },
+            aiTools = manifest.aiTools.map { "${it.name}(${it.riskLevel})" },
             issues = issues,
         )
     }

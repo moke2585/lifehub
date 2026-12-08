@@ -37,6 +37,7 @@ object PluginApkProtocol {
     const val METHOD_DATA: String = "data"
     const val METHOD_EXPORT_BACKUP: String = "exportBackup"
     const val METHOD_IMPORT_BACKUP: String = "importBackup"
+    const val METHOD_AI_TOOL: String = "aiTool"
 
     /** 大响应分片：先返回传输 ID，宿主再按块拉取。 */
     const val METHOD_CHUNK: String = "chunk"

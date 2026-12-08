@@ -17,6 +17,7 @@ dependencyResolutionManagement {
 rootProject.name = "lifehub"
 
 include(":app")
+include(":ai-harness")
 include(":plugin-api")
 include(":plugin-runtime")
 include(":plugin-testing")

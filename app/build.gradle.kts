@@ -137,6 +137,7 @@ tasks.register("checkReleasePrerequisites") {
 }
 
 dependencies {
+    implementation(project(":ai-harness"))
     implementation(project(":plugin-api"))
     implementation(project(":plugin-runtime"))
 

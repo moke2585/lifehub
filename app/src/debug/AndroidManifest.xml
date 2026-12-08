@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 仅 debug 允许本地明文模型端点；release 仍由系统默认禁止 cleartext。 -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

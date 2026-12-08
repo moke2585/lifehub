@@ -25,6 +25,7 @@ class PluginRegistryViewModel(application: Application) : AndroidViewModel(appli
     private val app = application as LifeHubApplication
     private val registry = app.pluginRegistry
     private val grants = app.capabilityGrants
+    private val aiToolGrants = app.aiToolGrants
     private val tabPreferences = app.pluginTabPreferences
     private val health = app.pluginHealthMonitor
     private val importer = app.pluginZipImporter
@@ -41,8 +42,19 @@ class PluginRegistryViewModel(application: Application) : AndroidViewModel(appli
     private val _importState = MutableStateFlow<PluginImportUiState>(PluginImportUiState.Idle)
     val importState: StateFlow<PluginImportUiState> = _importState.asStateFlow()
 
+    /** AI 写工具成功后按插件递增，用于刷新主页 Widget 与已打开的插件页面。 */
+    private val _aiRefreshTokens = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val aiRefreshTokens: StateFlow<Map<String, Int>> = _aiRefreshTokens.asStateFlow()
+
     init {
         viewModelScope.launch { registry.load() }
+        viewModelScope.launch {
+            app.aiToolRefreshBus.events.collect { event ->
+                _aiRefreshTokens.value = _aiRefreshTokens.value.toMutableMap().apply {
+                    this[event.pluginId] = (this[event.pluginId] ?: 0) + 1
+                }
+            }
+        }
     }
 
     /** 用户从系统权限页返回后，重新发现插件并刷新注册表。 */
@@ -132,17 +144,20 @@ class PluginRegistryViewModel(application: Application) : AndroidViewModel(appli
         val result = registry.setEnabled(pluginId, true)
         if (result is PluginActionResult.Failure) {
             grants.revokeAll(pluginId)
+            aiToolGrants.revokeAll(pluginId)
         }
     }
 
     fun disablePlugin(pluginId: String) {
         registry.setEnabled(pluginId, false)
         grants.revokeAll(pluginId)
+        aiToolGrants.revokeAll(pluginId)
     }
 
     fun uninstallPlugin(pluginId: String) {
         val descriptor = registry.plugin(pluginId) ?: return
         grants.revokeAll(pluginId)
+        aiToolGrants.revokeAll(pluginId)
         health.clear(pluginId)
         if (descriptor.source == PluginSource.EXTERNAL_APK) {
             // APK 插件由系统包管理器卸载；卸载后市场刷新即可看到未安装。

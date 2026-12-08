@@ -102,7 +102,17 @@ internal const val DEFAULT_SPLIT_RATIO = 0.42f
 internal fun clampSplitRatio(value: Float): Float = value.coerceIn(0.28f, 0.65f)
 
 /** 根导航的当前去向，仅用于转场动画；进入比首页更深，返回则更浅。 */
-private enum class AppRouteKind { Home, Detail, Page, Search, Backup, Market, MarketDetail }
+private enum class AppRouteKind {
+    Home,
+    Detail,
+    Page,
+    Search,
+    Backup,
+    Market,
+    MarketDetail,
+    AiAssistant,
+    AiSettings,
+}
 
 private data class AppRoute(
     val kind: AppRouteKind,
@@ -119,6 +129,8 @@ private data class AppRoute(
             AppRouteKind.Backup -> 1
             AppRouteKind.Market -> 1
             AppRouteKind.MarketDetail -> 2
+            AppRouteKind.AiAssistant -> 1
+            AppRouteKind.AiSettings -> 1
         }
 }
 
@@ -196,6 +208,7 @@ fun LifeHubApp(
     val standaloneIds by viewModel.standaloneIds.collectAsStateWithLifecycle()
     val quarantinedIds by viewModel.quarantinedIds.collectAsStateWithLifecycle()
     val apkLaunchBlocks by viewModel.apkLaunchBlocks.collectAsStateWithLifecycle()
+    val aiRefreshTokens by viewModel.aiRefreshTokens.collectAsStateWithLifecycle()
     val appUpdateState by updateViewModel.state.collectAsStateWithLifecycle()
     val importState by viewModel.importState.collectAsStateWithLifecycle()
     val importLauncher = rememberLauncherForActivityResult(
@@ -245,6 +258,7 @@ fun LifeHubApp(
             appUpdateState = appUpdateState,
             onCheckAppUpdate = updateViewModel::check,
             onInstallAppUpdate = updateViewModel::downloadAndInstall,
+            aiRefreshTokens = aiRefreshTokens,
         )
     }
 
@@ -277,6 +291,7 @@ private fun PluginShell(
     appUpdateState: AppUpdateState,
     onCheckAppUpdate: (Boolean) -> Unit,
     onInstallAppUpdate: () -> Unit,
+    aiRefreshTokens: Map<String, Int>,
 ) {
     val tabs = remember(plugins, standaloneIds) {
         plugins.filter { it.status == PluginStatus.ENABLED && it.pluginId in standaloneIds }
@@ -296,6 +311,7 @@ private fun PluginShell(
     var dismissedUpdateVersion by rememberSaveable { mutableStateOf<String?>(null) }
     var dismissedUpdateFailure by rememberSaveable { mutableStateOf(false) }
     var backupOpen by rememberSaveable { mutableStateOf(false) }
+    var aiSettingsOpen by rememberSaveable { mutableStateOf(false) }
     var marketOpen by rememberSaveable { mutableStateOf(false) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -314,6 +330,10 @@ private fun PluginShell(
                 updateState = appUpdateState,
                 onTheme = {
                     showAppearance = true
+                    scope.launch { drawerState.close() }
+                },
+                onAiSettings = {
+                    aiSettingsOpen = true
                     scope.launch { drawerState.close() }
                 },
                 onMarket = {
@@ -417,7 +437,11 @@ private fun PluginShell(
                         onOpenMarket = { marketOpen = true },
                         backupOpen = backupOpen,
                         onCloseBackup = { backupOpen = false },
+                        aiSettingsOpen = aiSettingsOpen,
+                        onCloseAiSettings = { aiSettingsOpen = false },
+                        onOpenAiSettings = { aiSettingsOpen = true },
                         onOpenDrawer = { scope.launch { drawerState.open() } },
+                        aiRefreshTokens = aiRefreshTokens,
                     )
                 } else {
                     val plugin = tabs.firstOrNull { it.pluginId == tabId }
@@ -431,6 +455,7 @@ private fun PluginShell(
                             onLoadData = { pageId, sourceId, params, offset ->
                                 onLoadData(plugin.pluginId, pageId, sourceId, params, offset)
                             },
+                            refreshToken = aiRefreshTokens[plugin.pluginId] ?: 0,
                         )
                     }
                 }
@@ -506,13 +531,18 @@ private fun PluginRoutes(
     onOpenMarket: () -> Unit,
     backupOpen: Boolean,
     onCloseBackup: () -> Unit,
+    aiSettingsOpen: Boolean,
+    onCloseAiSettings: () -> Unit,
+    onOpenAiSettings: () -> Unit,
     onOpenDrawer: () -> Unit,
+    aiRefreshTokens: Map<String, Int>,
 ) {
     var selectedPluginId by rememberSaveable { mutableStateOf<String?>(null) }
     var pagePluginId by rememberSaveable { mutableStateOf<String?>(null) }
     var pageStartId by rememberSaveable { mutableStateOf<String?>(null) }
     var pageStartParams by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var pendingEnable by remember { mutableStateOf<PluginDescriptor?>(null) }
+    var aiOpen by rememberSaveable { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var searchScopeId by rememberSaveable { mutableStateOf("") }
@@ -604,6 +634,8 @@ private fun PluginRoutes(
             searchQuery = ""
             searchScopeId = ""
             searchReturn = false
+            aiOpen = false
+            onCloseAiSettings()
             onCloseBackup()
             marketPluginId = null
             onCloseMarket()
@@ -638,6 +670,8 @@ private fun PluginRoutes(
         }
     }
     val route = when {
+        aiOpen -> AppRoute(AppRouteKind.AiAssistant)
+        aiSettingsOpen -> AppRoute(AppRouteKind.AiSettings)
         backupOpen -> AppRoute(AppRouteKind.Backup)
         marketPluginId != null -> AppRoute(AppRouteKind.MarketDetail, marketPluginId)
         marketOpen -> AppRoute(AppRouteKind.Market)
@@ -656,6 +690,29 @@ private fun PluginRoutes(
         label = "app-route",
     ) { target ->
         when (target.kind) {
+            AppRouteKind.AiAssistant -> {
+                BackHandler(enabled = aiOpen) { aiOpen = false }
+                AiAssistantScreen(
+                    onBack = { aiOpen = false },
+                    onOpenSettings = {
+                        aiOpen = false
+                        onOpenAiSettings()
+                    },
+                    onOpenPlugin = { pluginId ->
+                        aiOpen = false
+                        recordRecentPlugin(pluginId)
+                        pageStartId = null
+                        pageStartParams = emptyMap()
+                        pagePluginId = pluginId
+                    },
+                )
+            }
+
+            AppRouteKind.AiSettings -> {
+                BackHandler(enabled = aiSettingsOpen) { onCloseAiSettings() }
+                AiSettingsScreen(onBack = onCloseAiSettings)
+            }
+
             AppRouteKind.Backup -> {
                 BackHandler(enabled = backupOpen) { onCloseBackup() }
                 BackupScreen(onBack = onCloseBackup)
@@ -738,6 +795,7 @@ private fun PluginRoutes(
                         onLoadData = { currentPageId, sourceId, params, offset ->
                             onLoadData(targetPlugin.pluginId, currentPageId, sourceId, params, offset)
                         },
+                        refreshToken = aiRefreshTokens[targetPlugin.pluginId] ?: 0,
                     )
                 }
             }
@@ -809,10 +867,12 @@ private fun PluginRoutes(
                 onPluginReinstall = onReinstallPlugin,
                 onOpenSearch = { searchOpen = true },
                 onOpenMarket = onOpenMarket,
+                onOpenAi = { aiOpen = true },
                 recentPluginIds = recentPluginIds,
                 apkLaunchBlocks = apkLaunchBlocks,
                 onRetryApkDiscovery = onRetryApkDiscovery,
                 onOpenDrawer = onOpenDrawer,
+                aiRefreshTokens = aiRefreshTokens,
             )
         }
     }
@@ -838,6 +898,7 @@ private fun PluginPageHost(
     onExit: () -> Unit,
     onAction: suspend (PluginActionRequest) -> PluginActionResult,
     onLoadData: suspend (String, String, Map<String, String>, Int) -> PluginDataResult,
+    refreshToken: Int = 0,
 ) {
     val stack = remember(plugin.pluginId, startPageId, startParams) {
         mutableStateListOf(PageRoute(startPageId, startParams))
@@ -855,6 +916,16 @@ private fun PluginPageHost(
     // 任一页面发生写操作后递增，让仍然挂载的页面（例如分栏左侧的地图）重新取数。
     var dataRevision by remember(plugin.pluginId, startPageId, startParams) {
         mutableIntStateOf(0)
+    }
+    // AI 写工具成功后刷新所有仍挂载的插件页面，与页面内 action 的刷新行为一致。
+    var lastAiRefreshToken by remember(plugin.pluginId, startPageId, startParams) {
+        mutableIntStateOf(refreshToken)
+    }
+    LaunchedEffect(refreshToken) {
+        if (refreshToken != lastAiRefreshToken) {
+            lastAiRefreshToken = refreshToken
+            dataRevision += 1
+        }
     }
     // 页面栈方向：1 进入、-1 返回、0 同页参数更新；仅用于选择转场动画。
     var navDirection by remember(plugin.pluginId, startPageId, startParams) {

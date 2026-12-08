@@ -28,6 +28,7 @@
     <string name="home_search">搜索</string>
     <string name="drawer_open">打开菜单</string>
     <string name="drawer_theme">外观</string>
+    <string name="drawer_ai">AI 助手设置</string>
     <string name="drawer_market">插件市场</string>
     <string name="drawer_import">导入插件</string>
     <string name="drawer_backup">备份与恢复</string>
@@ -298,4 +299,43 @@
     <string name="market_done">完成</string>
     <string name="market_failed_title">市场操作失败</string>
     <string name="market_cancel">取消</string>
+
+    <string name="ai_assistant_title">Hubby</string>
+    <string name="ai_open_settings">去设置</string>
+    <string name="ai_back">返回</string>
+    <string name="ai_send">发送</string>
+    <string name="ai_input_hint">问问 Hubby…</string>
+    <string name="ai_banner_disabled">AI 助手尚未开启，可在设置中启用。</string>
+    <string name="ai_banner_unconfigured">尚未配置模型 Endpoint 与 API Key。</string>
+    <string name="ai_empty_title">有什么可以帮你？</string>
+    <string name="ai_empty_hint">只能访问你已授权的插件工具，写操作会先征求确认。</string>
+    <string name="ai_result_truncated">结果已截断</string>
+    <string name="ai_result_failed">工具执行失败</string>
+    <string name="ai_open_plugin">去插件查看</string>
+    <string name="ai_confirm_title">需要确认写操作</string>
+    <string name="ai_confirm_run">确认执行</string>
+    <string name="ai_confirm_cancel">取消</string>
+    <string name="ai_confirm_unavailable">插件已停用或授权已变化，无法执行。</string>
+
+    <string name="ai_settings_title">AI 助手设置</string>
+    <string name="ai_settings_enable">启用 Hubby</string>
+    <string name="ai_settings_enable_hint">关闭后，聊天页不会请求模型，也不会调用插件工具。</string>
+    <string name="ai_settings_model_section">模型配置</string>
+    <string name="ai_settings_endpoint">Endpoint</string>
+    <string name="ai_settings_endpoint_hint">https://api.example.com/v1</string>
+    <string name="ai_settings_model">模型名</string>
+    <string name="ai_settings_model_hint">例如 gpt-4o-mini</string>
+    <string name="ai_settings_api_key">API Key</string>
+    <string name="ai_settings_api_key_hint">输入 API Key</string>
+    <string name="ai_settings_api_key_saved">已保存（重新输入可替换）</string>
+    <string name="ai_settings_save">保存</string>
+    <string name="ai_settings_clear_key">清除 API Key</string>
+    <string name="ai_settings_egress_notice">对话内容、工具描述与工具结果会发送到你填写的模型服务；API Key 仅保存在本机 Android Keystore。请勿在对话中填写密码等敏感信息。</string>
+    <string name="ai_settings_tools_section">插件 AI 授权</string>
+    <string name="ai_settings_tools_empty">没有已启用且声明 AI 工具的插件。</string>
+    <string name="ai_settings_tool_read_only">随插件启用</string>
+    <string name="ai_settings_data_section">对话与审计</string>
+    <string name="ai_settings_audit_count">当前保留 %1$d 条审计记录（只含插件、工具、耗时与错误码）。</string>
+    <string name="ai_settings_clear_conversation">清空对话</string>
+    <string name="ai_settings_clear_audit">清空审计</string>
 </resources>

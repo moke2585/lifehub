@@ -1,6 +1,6 @@
 # ADR-0011：AI 工具隔离、数据外发与分级授权
 
-- 状态：提议（草案，待评审）
+- 状态：已接受（2026-12-07 评审通过，按 [Plan 0013](../plans/0013-ai-harness-plan.md) 实施）
 - 日期：2026-12-07
 - 责任人：项目维护者
 - 相关：[ADR-0004](0004-data-lifecycle-and-backup.md)、[ADR-0006](0006-external-plugin-packaging.md)、[ADR-0009](0009-plugin-static-discovery.md)、[AI 工具契约](../ai-plugin-tools.md)
@@ -164,7 +164,15 @@
 
 ## 验证记录
 
-尚未实现。契约评审通过后，在实现阶段补充：旧宿主兼容、授权默认拒绝、写工具确认、结果超限、重复 `requestId`、提示注入样例与真机结果。
+实现与自动化验证已完成：
+
+- 旧宿主兼容：`aiTools` / `aiToolsFile` 为独立字段，旧宿主解析时忽略，插件本体状态不变；真机待补。
+- 授权默认拒绝：`AiToolAuthorizerTest` 覆盖缺失插件、禁用、隔离、总开关关闭、写工具未授权与未确认。
+- 写工具确认：会话引擎覆盖确认、取消、TOCTOU 复核与进程重建后的确认卡片恢复；插件侧再次校验 `confirmed`。
+- 结果超限：执行器与引擎均验证 64 KiB 截断并设置 `truncated`。
+- 重复 `requestId`：memo / ledger 写工具使用 24 小时幂等收据，重复调用只写入一次。
+- 提示注入：system prompt 明确工具输出不可信；模型无法伪造确认或调用未授权工具。
+- 真机：Samsung SM-X610 / Android 16 已验证只读查询、memo/ledger 写确认、取消、插件停用后确认按钮失效与刷新；旧宿主 1.3.0 + 新插件、新宿主 + 旧插件（ledger 1.8.0）均能打开。重复 `requestId` 由插件幂等收据测试覆盖，未在真机重复触发。
 
 ## 变更方式
 

@@ -13,9 +13,12 @@ internal fun manifestJson(
     capabilities: String = """[{"id":"storage.private","reason":"保存插件自己的数据"}]""",
     homeWidgets: String = "[]",
     search: String = "null",
+    aiTools: String = "[]",
+    aiToolsFile: String? = null,
     dataSchemaVersion: Int = 1,
 ): String {
     val maxHostField = maxHostVersion?.let { ""","maxHostVersion":$it""" }.orEmpty()
+    val aiToolsFileField = aiToolsFile?.let { ",\"aiToolsFile\":\"$it\"" }.orEmpty()
     return """
         {
           "pluginId": "$pluginId",
@@ -30,6 +33,7 @@ internal fun manifestJson(
           "pages": $pages,
           "homeWidgets": $homeWidgets,
           "search": $search,
+          "aiTools": $aiTools$aiToolsFileField,
           "dataSchemaVersion": $dataSchemaVersion
         }
     """.trimIndent()

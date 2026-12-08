@@ -139,6 +139,7 @@ internal fun HomeWidgetSection(
     loadData: suspend (String, String, Map<String, String>) -> PluginDataResult,
     onOpen: (String, String, Map<String, String>) -> Unit,
     onEdit: (() -> Unit)? = null,
+    refreshTokens: Map<String, Int> = emptyMap(),
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.md)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -188,6 +189,7 @@ internal fun HomeWidgetSection(
                             loadData = loadData,
                             onOpen = onOpen,
                             modifier = Modifier.weight(1f),
+                            refreshToken = refreshTokens[ref.descriptor.pluginId] ?: 0,
                         )
                     }
                 }
@@ -197,6 +199,7 @@ internal fun HomeWidgetSection(
                     loadData = loadData,
                     onOpen = onOpen,
                     modifier = Modifier.fillMaxWidth(),
+                    refreshToken = refreshTokens[row.single().descriptor.pluginId] ?: 0,
                 )
             } else {
                 HomeWidgetCard(
@@ -204,6 +207,7 @@ internal fun HomeWidgetSection(
                     loadData = loadData,
                     onOpen = onOpen,
                     modifier = Modifier.fillMaxWidth(),
+                    refreshToken = refreshTokens[widgets[index].descriptor.pluginId] ?: 0,
                 )
                 index += 1
             }
@@ -316,6 +320,7 @@ private fun HomeWidgetCard(
     loadData: suspend (String, String, Map<String, String>) -> PluginDataResult,
     onOpen: (String, String, Map<String, String>) -> Unit,
     modifier: Modifier = Modifier,
+    refreshToken: Int = 0,
 ) {
     val widget = ref.widget
     val manifest = ref.descriptor.manifest
@@ -323,7 +328,7 @@ private fun HomeWidgetCard(
     var attempt by remember(ref) { mutableIntStateOf(0) }
     var masked by rememberSaveable(ref.key) { mutableStateOf(false) }
 
-    LaunchedEffect(ref, attempt) {
+    LaunchedEffect(ref, attempt, refreshToken) {
         state = if (widget.type == PluginHomeWidgetTypes.QUICK_ACTIONS) {
             HomeWidgetState.Ready(PluginDataResult())
         } else {

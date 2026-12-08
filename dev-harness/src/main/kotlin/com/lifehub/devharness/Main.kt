@@ -84,6 +84,10 @@ private fun printPackage(pkg: PluginPackageReport, denyCapabilities: Boolean) {
     if (pkg.homeWidgets.isNotEmpty()) {
         println("  home widgets: ${pkg.homeWidgets.joinToString()}")
     }
+    if (pkg.aiTools.isNotEmpty()) {
+        println("  ai tools: ${pkg.aiTools.joinToString()}")
+        println("    ^ 需要插件 provider 实现 aiTool")
+    }
     LifecycleSimulator.summary(manifest, denyCapabilities).forEach { line ->
         println("  lifecycle: $line")
     }
