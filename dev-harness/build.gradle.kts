@@ -27,6 +27,7 @@ tasks.register<JavaExec>("validatePlugins") {
         rootProject.file("app/src/main/assets/plugins").absolutePath,
         rootProject.file("../lifehub-plugin-ledger/src/main/assets/plugins").absolutePath,
         rootProject.file("../lifehub-plugin-memo/src/main/assets/plugins").absolutePath,
+        rootProject.file("../lifehub-plugin-lunasprout/src/main/assets/plugins").absolutePath,
         rootProject.file("../lifehub-plugin-travel/src/main/assets/plugins").absolutePath,
         rootProject.file("samples").absolutePath,
     )
