@@ -6,17 +6,23 @@ import com.lifehub.aiharness.LlmClient
 import com.lifehub.aiharness.PluginToolExecutor
 import com.lifehub.app.ai.AiAuditStore
 import com.lifehub.app.ai.AiConfirmationStore
+import com.lifehub.app.ai.AiModelCatalog
 import com.lifehub.app.ai.AiSecretStore
 import com.lifehub.app.ai.AiSettingsStore
 import com.lifehub.app.ai.AiToolAuthorizer
 import com.lifehub.app.ai.AiToolCatalog
 import com.lifehub.app.ai.AiToolGrantStore
 import com.lifehub.app.ai.AiToolRefreshBus
+import com.lifehub.app.ai.AiWireFormat
+import com.lifehub.app.ai.AnthropicMessagesLlmClient
+import com.lifehub.app.ai.GeminiLlmClient
 import com.lifehub.app.ai.KeystoreAiSecretStore
 import com.lifehub.app.ai.OpenAiCompatibleLlmClient
 import com.lifehub.app.ai.PluginToolExecutorImpl
+import com.lifehub.app.ai.RoutingLlmClient
 import com.lifehub.app.ai.SharedPreferencesAiConfirmationStore
 import com.lifehub.app.ai.SharedPreferencesAiToolGrantStore
+import com.lifehub.app.ai.SharedPreferencesAiPreferences
 import com.lifehub.app.backup.PluginBackupManager
 import com.lifehub.app.backup.ExternalPluginBackup
 import com.lifehub.app.capability.PluginCapabilityBroker
@@ -265,9 +271,16 @@ class LifeHubApplication : Application() {
 
     val aiSettings: AiSettingsStore by lazy {
         AiSettingsStore(
-            preferences = getSharedPreferences(AI_SETTINGS_PREFERENCES, MODE_PRIVATE),
+            preferences = SharedPreferencesAiPreferences(
+                getSharedPreferences(AI_SETTINGS_PREFERENCES, MODE_PRIVATE),
+            ),
             allowInsecure = BuildConfig.DEBUG,
         )
+    }
+
+    /** 刷新服务商的可用模型列表。 */
+    val aiModelCatalog: AiModelCatalog by lazy {
+        AiModelCatalog(allowInsecure = BuildConfig.DEBUG)
     }
 
     val aiSecretStore: AiSecretStore by lazy {
@@ -335,10 +348,27 @@ class LifeHubApplication : Application() {
     }
 
     val aiLlmClient: LlmClient by lazy {
-        OpenAiCompatibleLlmClient(
-            settingsProvider = aiSettings::current,
-            apiKeyProvider = aiSecretStore::apiKey,
-            allowInsecure = BuildConfig.DEBUG,
+        val settings = aiSettings::current
+        val apiKey = { aiSecretStore.apiKey(settings().profileId) }
+        RoutingLlmClient(
+            settingsProvider = settings,
+            clients = mapOf(
+                AiWireFormat.OPENAI_CHAT to OpenAiCompatibleLlmClient(
+                    settingsProvider = settings,
+                    apiKeyProvider = apiKey,
+                    allowInsecure = BuildConfig.DEBUG,
+                ),
+                AiWireFormat.ANTHROPIC_MESSAGES to AnthropicMessagesLlmClient(
+                    settingsProvider = settings,
+                    apiKeyProvider = apiKey,
+                    allowInsecure = BuildConfig.DEBUG,
+                ),
+                AiWireFormat.GEMINI to GeminiLlmClient(
+                    settingsProvider = settings,
+                    apiKeyProvider = apiKey,
+                    allowInsecure = BuildConfig.DEBUG,
+                ),
+            ),
         )
     }
 

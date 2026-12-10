@@ -15,6 +15,15 @@ const val DEFAULT_AI_SYSTEM_PROMPT = """你是 LifeHub 的 AI 助手 Hubby。
 const val DEFAULT_MAX_TOOL_ROUNDS = 4
 const val DEFAULT_MAX_TOOL_CALLS_PER_ROUND = 8
 
+/** 模型把工具标记写进正文时的残片，容忍零宽字符与多余空白。 */
+private val TOOL_MARKUP = Regex(
+    """</?[\s\u200B\u200C\u200D\uFEFF]*tool_call[\s\u200B\u200C\u200D\uFEFF]*>?""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** 去掉标记后只剩这些字符时，说明正文是工具参数的尾巴而不是给人看的内容。 */
+private val TOOL_NOISE_CHARS = charArrayOf('{', '}', '[', ']', '<', '>', '"', '\'', ',', ':', ';', '`')
+
 sealed interface AiChatMessage {
     data class User(val text: String) : AiChatMessage
 
@@ -92,9 +101,27 @@ class AiConversationEngine(
     private val llmMessages = mutableListOf<LlmMessage>()
     private var pending: PendingConfirmation? = null
 
-    /** 供聊天 UI 渲染的持久化消息序列。 */
+    /** 流式草稿：增量回调在 IO 线程写入，只在引擎协程里落到 [messageList]。 */
+    @Volatile private var draftText: String = ""
+    @Volatile private var draftActive: Boolean = false
+    private var onUpdate: () -> Unit = {}
+    private var stopped: () -> Boolean = { false }
+
+    /** 供聊天 UI 渲染的持久化消息序列；流式生成中末尾附带未完成的草稿。 */
     val messages: List<AiChatMessage>
-        get() = messageList.toList()
+        get() {
+            val snapshot = messageList.toList()
+            val draft = draftText
+            return if (draftActive && draft.isNotEmpty()) {
+                snapshot + AiChatMessage.Assistant(draft)
+            } else {
+                snapshot
+            }
+        }
+
+    /** 是否正在流式生成（草稿尚未收尾），供 UI 区分草稿与最终消息。 */
+    val streaming: Boolean
+        get() = draftActive
 
     /** 当前待确认的写操作；用于确认卡片持久化。 */
     val pendingConfirmation: AiChatMessage.ConfirmationRequest?
@@ -164,19 +191,36 @@ class AiConversationEngine(
         return true
     }
 
-    suspend fun send(userText: String): AiTurnResult {
+    /**
+     * 发送用户消息并进入模型循环。
+     *
+     * [onUpdate] 在流式增量到达时回调（可能在 IO 线程），[stopped] 返回 true 时尽快结束本轮并保留已输出文本。
+     */
+    suspend fun send(
+        userText: String,
+        onUpdate: () -> Unit = {},
+        stopped: () -> Boolean = { false },
+    ): AiTurnResult {
         if (userText.isBlank()) return fail("消息不能为空")
         if (pending != null) return fail("请先确认或取消待处理的写操作")
+        this.onUpdate = onUpdate
+        this.stopped = stopped
         messageList += AiChatMessage.User(userText)
         llmMessages += LlmMessage.User(userText)
         return runToolLoop(0)
     }
 
-    suspend fun confirm(confirmationId: String): AiTurnResult {
+    suspend fun confirm(
+        confirmationId: String,
+        onUpdate: () -> Unit = {},
+        stopped: () -> Boolean = { false },
+    ): AiTurnResult {
         val current = pending ?: return fail("没有待确认的操作")
         if (current.confirmation.confirmationId != confirmationId) {
             return fail("确认已失效，请重新发起操作")
         }
+        this.onUpdate = onUpdate
+        this.stopped = stopped
         pending = null
 
         val refreshed = try {
@@ -224,11 +268,17 @@ class AiConversationEngine(
         return processCalls(current.remaining, current.round)
     }
 
-    suspend fun cancel(confirmationId: String): AiTurnResult {
+    suspend fun cancel(
+        confirmationId: String,
+        onUpdate: () -> Unit = {},
+        stopped: () -> Boolean = { false },
+    ): AiTurnResult {
         val current = pending ?: return fail("没有待确认的操作")
         if (current.confirmation.confirmationId != confirmationId) {
             return fail("确认已失效，请重新发起操作")
         }
+        this.onUpdate = onUpdate
+        this.stopped = stopped
         pending = null
         return rejectPending(
             current,
@@ -241,12 +291,14 @@ class AiConversationEngine(
         messageList.clear()
         llmMessages.clear()
         pending = null
+        finishDraft()
     }
 
     private suspend fun runToolLoop(round: Int): AiTurnResult {
         if (round >= maxToolRounds) {
             return fail("工具调用轮次超过限制")
         }
+        if (stopped()) return stopFinish()
 
         val tools = try {
             executor.authorizedTools()
@@ -260,23 +312,33 @@ class AiConversationEngine(
         val byModel = tools.associateBy { it.modelName }
 
         val response = try {
-            llm.complete(
-                LlmRequest(
+            llm.stream(
+                request = LlmRequest(
                     systemPrompt = systemPrompt,
                     messages = llmMessages.toList(),
                     tools = tools.map { it.toLlmTool() },
                 ),
+                onTextDelta = { delta ->
+                    draftText = draftText + delta
+                    draftActive = true
+                    onUpdate()
+                },
+                stopped = stopped,
             )
         } catch (_: Exception) {
-            return fail("模型请求失败")
+            return failDraft("模型请求失败")
         }
 
+        // 生成中被用户停止：保留已输出文本，半截工具调用一律丢弃，避免误执行写操作。
+        if (stopped()) return stopFinish()
+
         return when (response) {
-            is LlmResponse.Failure -> fail(response.message.ifBlank { "模型请求失败" })
+            is LlmResponse.Failure -> failDraft(response.message.ifBlank { "模型请求失败" })
 
             is LlmResponse.Assistant -> {
                 if (response.toolCalls.isEmpty()) {
                     val text = response.text.ifBlank { "已完成" }
+                    finishDraft()
                     messageList += AiChatMessage.Assistant(text)
                     llmMessages += LlmMessage.Assistant(text)
                     AiTurnResult.Completed(text)
@@ -284,14 +346,58 @@ class AiConversationEngine(
                     val calls = try {
                         buildPendingCalls(response.toolCalls, byModel)
                     } catch (error: InvalidToolCall) {
-                        return fail(error.message ?: "工具调用无效")
+                        return failDraft(error.message ?: "工具调用无效")
                     }
-                    messageList += AiChatMessage.Assistant(response.text, response.toolCalls)
+                    finishDraft()
+                    // 部分模型会把工具标记残片（如 `}`、`</tool_call>`）写进正文，
+                    // 这类内容对用户没有意义：整段丢弃，不在对话里留下噪声气泡。
+                    val visibleText = visibleToolRoundText(response.text)
+                    if (visibleText.isNotBlank()) {
+                        messageList += AiChatMessage.Assistant(visibleText, response.toolCalls)
+                    }
                     llmMessages += LlmMessage.Assistant(response.text, response.toolCalls)
                     processCalls(calls, round)
                 }
             }
         }
+    }
+
+    /**
+     * 工具调用轮次的正文：模型常把工具标记残片（如 `}`、`</tool_call>`）写进正文，
+     * 这类内容对用户没有意义——去掉标记后若只剩括号引号等噪声就整段丢弃，否则保留正文。
+     */
+    private fun visibleToolRoundText(text: String): String {
+        val stripped = TOOL_MARKUP.replace(text, "").trim()
+        if (stripped.isEmpty()) return ""
+        return if (stripped.all { it.isWhitespace() || it in TOOL_NOISE_CHARS }) "" else stripped
+    }
+
+    /** 丢弃流式草稿；正式消息由调用方按原有规则追加。 */
+    private fun finishDraft() {
+        draftActive = false
+        draftText = ""
+    }
+
+    /** 失败前先把已输出的草稿落成助手消息，再追加错误。 */
+    private fun failDraft(message: String): AiTurnResult {
+        val text = draftText
+        if (draftActive && text.isNotBlank()) {
+            messageList += AiChatMessage.Assistant(text)
+            llmMessages += LlmMessage.Assistant(text)
+        }
+        finishDraft()
+        return fail(message)
+    }
+
+    /** 用户停止生成：保留已输出文本，不追加错误，也不执行任何工具。 */
+    private fun stopFinish(): AiTurnResult {
+        val text = draftText
+        finishDraft()
+        if (text.isNotBlank()) {
+            messageList += AiChatMessage.Assistant(text)
+            llmMessages += LlmMessage.Assistant(text)
+        }
+        return AiTurnResult.Completed(text)
     }
 
     private suspend fun processCalls(

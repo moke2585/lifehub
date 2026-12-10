@@ -520,4 +520,90 @@ class AiConversationEngineTest {
         assertFalse(restored)
         assertEquals(null, engine.pendingConfirmation)
     }
+
+    @Test
+    fun toolRoundMarkupTextIsDroppedFromConversation() = runBlocking {
+        val tool = descriptor()
+        val executor = FakeExecutor(listOf(tool))
+        val llm = FakeLlm(
+            mutableListOf(
+                LlmResponse.Assistant("}\n</\u200Btool_call>", listOf(call(tool))),
+                LlmResponse.Assistant("找到 1 条任务"),
+            ),
+        )
+        val engine = engine(executor, llm)
+
+        val result = engine.send("搜索任务")
+
+        assertEquals("找到 1 条任务", completed(result))
+        // 标记残片不进对话，但发给模型的上下文保持原样，避免影响后续轮次。
+        val assistantTexts = engine.messages
+            .filterIsInstance<AiChatMessage.Assistant>()
+            .map { it.text }
+        assertEquals(listOf("找到 1 条任务"), assistantTexts)
+        val contextAssistant = llm.requests[1].messages
+            .filterIsInstance<LlmMessage.Assistant>()
+            .first()
+        assertTrue(contextAssistant.text.contains("tool_call"))
+    }
+
+    @Test
+    fun toolRoundKeepsPlainTextAlongsideToolCall() = runBlocking {
+        val tool = descriptor()
+        val executor = FakeExecutor(listOf(tool))
+        val llm = FakeLlm(
+            mutableListOf(
+                LlmResponse.Assistant("  我先查一下  ", listOf(call(tool))),
+                LlmResponse.Assistant("找到 1 条任务"),
+            ),
+        )
+        val engine = engine(executor, llm)
+
+        completed(engine.send("搜索任务"))
+
+        val assistantTexts = engine.messages
+            .filterIsInstance<AiChatMessage.Assistant>()
+            .map { it.text }
+        assertEquals(listOf("我先查一下", "找到 1 条任务"), assistantTexts)
+    }
+
+    @Test
+    fun toolRoundKeepsProseButDropsMarkupTail() = runBlocking {
+        val tool = descriptor()
+        val executor = FakeExecutor(listOf(tool))
+        val llm = FakeLlm(
+            mutableListOf(
+                LlmResponse.Assistant("我先查一下</\u200Btool_call>", listOf(call(tool))),
+                LlmResponse.Assistant("找到 1 条任务"),
+            ),
+        )
+        val engine = engine(executor, llm)
+
+        completed(engine.send("搜索任务"))
+
+        val assistantTexts = engine.messages
+            .filterIsInstance<AiChatMessage.Assistant>()
+            .map { it.text }
+        assertEquals(listOf("我先查一下", "找到 1 条任务"), assistantTexts)
+    }
+
+    @Test
+    fun toolRoundNoiseOnlyTextIsDropped() = runBlocking {
+        val tool = descriptor()
+        val executor = FakeExecutor(listOf(tool))
+        val llm = FakeLlm(
+            mutableListOf(
+                LlmResponse.Assistant("}\n]", listOf(call(tool))),
+                LlmResponse.Assistant("找到 1 条任务"),
+            ),
+        )
+        val engine = engine(executor, llm)
+
+        completed(engine.send("搜索任务"))
+
+        val assistantTexts = engine.messages
+            .filterIsInstance<AiChatMessage.Assistant>()
+            .map { it.text }
+        assertEquals(listOf("找到 1 条任务"), assistantTexts)
+    }
 }

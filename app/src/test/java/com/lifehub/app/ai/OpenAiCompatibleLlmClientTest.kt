@@ -138,6 +138,17 @@ class OpenAiCompatibleLlmClientTest {
     }
 
     @Test
+    fun reportsInsufficientBalance() = runBlocking {
+        val client = client(transport = { _, _, _, _ ->
+            LlmHttpResponse(402, """{"error":{"message":"Insufficient Balance"}}""")
+        })
+
+        val result = client.complete(request()) as LlmResponse.Failure
+
+        assertTrue(result.message.contains("余额不足"))
+    }
+
+    @Test
     fun reportsTransportFailure() = runBlocking {
         val client = client(transport = { _, _, _, _ -> error("boom sk-secret") })
 

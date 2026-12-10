@@ -8,6 +8,8 @@ import com.lifehub.aiharness.PluginToolRisk
 import com.lifehub.app.LifeHubApplication
 import com.lifehub.app.plugin.PluginRegistryState
 import com.lifehub.pluginapi.PluginStatus
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,6 +30,10 @@ data class AiAssistantUiState(
     val enabled: Boolean = false,
     val configured: Boolean = false,
     val busy: Boolean = false,
+    /** 已请求停止生成，等待本轮收尾。 */
+    val stopping: Boolean = false,
+    /** 引擎正在流式生成，末条助手消息是尚未收尾的草稿。 */
+    val streaming: Boolean = false,
     val messages: List<AiChatMessage> = emptyList(),
     val chips: List<AiToolChip> = emptyList(),
     val pendingConfirmationId: String? = null,
@@ -35,6 +41,8 @@ data class AiAssistantUiState(
     val confirmationEnabled: Boolean = false,
     val pluginNames: Map<String, String> = emptyMap(),
     val openablePluginIds: Set<String> = emptySet(),
+    /** 当前生效的「服务商 · 模型」，用于顶栏副标题。 */
+    val profileLabel: String = "",
 )
 
 /**
@@ -54,12 +62,23 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
     /** 引擎与 provider 调用都不可并发，这里保证同一时间只有一次操作。 */
     private val mutex = Mutex()
 
+    /** 「停止生成」信号：传输层在两次读取之间轮询，引擎据此丢弃未完成的工具调用。 */
+    private val stopFlag = AtomicBoolean(false)
+
+    @Volatile private var lastRefreshAt: Long = 0
+    @Volatile private var refreshPending: Boolean = false
+
     init {
         viewModelScope.launch {
             settings.state.collect { value ->
                 _state.value = _state.value.copy(
                     enabled = value.enabled,
                     configured = value.isConfigured,
+                    profileLabel = if (value.profileName.isNotBlank() && value.model.isNotBlank()) {
+                        "${value.profileName} · ${value.model}"
+                    } else {
+                        ""
+                    },
                 )
                 refreshConfirmationAvailability()
             }
@@ -86,33 +105,66 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
     fun send(text: String) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
-        runOp { engine.send(trimmed) }
+        runOp { onUpdate, stopped -> engine.send(trimmed, onUpdate, stopped) }
     }
 
     fun confirm(confirmationId: String) {
         if (!settings.current().enabled) return
-        runOp { engine.confirm(confirmationId) }
+        runOp { onUpdate, stopped -> engine.confirm(confirmationId, onUpdate, stopped) }
     }
 
     fun cancel(confirmationId: String) {
-        runOp { engine.cancel(confirmationId) }
+        runOp { onUpdate, stopped -> engine.cancel(confirmationId, onUpdate, stopped) }
     }
 
-    private fun runOp(block: suspend () -> Unit) {
+    /** 停止生成：保留已输出文本，未完成的工具调用由引擎丢弃。 */
+    fun stop() {
+        if (!_state.value.busy || _state.value.stopping) return
+        stopFlag.set(true)
+        _state.value = _state.value.copy(stopping = true)
+    }
+
+    private fun runOp(
+        block: suspend (onUpdate: () -> Unit, stopped: () -> Boolean) -> Unit,
+    ) {
         if (_state.value.busy) return
         viewModelScope.launch {
             mutex.withLock {
                 if (_state.value.busy) return@withLock
-                _state.value = _state.value.copy(busy = true)
+                stopFlag.set(false)
+                _state.value = _state.value.copy(busy = true, stopping = false)
                 try {
                     refreshChips()
-                    block()
+                    block({ throttledRefresh() }, { stopFlag.get() })
                 } finally {
+                    stopFlag.set(false)
+                    refreshPending = false
                     refreshFromEngine()
                     refreshConfirmationAvailability()
                     syncConfirmationStore()
-                    _state.value = _state.value.copy(busy = false)
+                    _state.value = _state.value.copy(busy = false, stopping = false)
                 }
+            }
+        }
+    }
+
+    /** 流式增量刷新：最多每 [REFRESH_INTERVAL_MS] 同步一次，尾部再补一次避免丢最后一帧。 */
+    private fun throttledRefresh() {
+        val now = System.currentTimeMillis()
+        if (now - lastRefreshAt >= REFRESH_INTERVAL_MS) {
+            lastRefreshAt = now
+            refreshPending = false
+            refreshFromEngine()
+            return
+        }
+        if (refreshPending) return
+        refreshPending = true
+        viewModelScope.launch {
+            delay(REFRESH_INTERVAL_MS)
+            if (refreshPending) {
+                refreshPending = false
+                lastRefreshAt = System.currentTimeMillis()
+                refreshFromEngine()
             }
         }
     }
@@ -121,6 +173,7 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
         _state.value = _state.value.copy(
             messages = engine.messages,
             pendingConfirmationId = engine.pendingConfirmation?.confirmationId,
+            streaming = engine.streaming,
         )
     }
 
@@ -227,4 +280,8 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
             ?.plugins
             ?.associate { it.pluginId to it.displayName }
             .orEmpty()
+
+    private companion object {
+        const val REFRESH_INTERVAL_MS = 50L
+    }
 }

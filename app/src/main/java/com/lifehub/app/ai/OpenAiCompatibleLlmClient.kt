@@ -99,18 +99,19 @@ class OpenAiCompatibleLlmClient(
     private val settingsProvider: () -> AiSettings,
     private val apiKeyProvider: () -> String?,
     private val transport: LlmHttpTransport = HttpUrlLlmTransport(),
+    private val streamTransport: LlmStreamTransport = HttpUrlLlmStreamTransport(),
     private val allowInsecure: Boolean = false,
     private val timeoutMs: Int = DEFAULT_TIMEOUT_MS,
 ) : LlmClient {
 
     override suspend fun complete(request: LlmRequest): LlmResponse = withContext(Dispatchers.IO) {
         val settings = settingsProvider()
-        if (!settings.enabled) return@withContext LlmResponse.Failure("AI 助手未开启")
-        if (!settings.isConfigured) return@withContext LlmResponse.Failure("尚未配置模型")
+        if (!settings.enabled) return@withContext LlmResponse.Failure(AiLlmErrors.DISABLED)
+        if (!settings.isConfigured) return@withContext LlmResponse.Failure(AiLlmErrors.UNCONFIGURED)
         val apiKey = apiKeyProvider()?.takeIf { it.isNotBlank() }
-            ?: return@withContext LlmResponse.Failure("尚未配置 API Key")
+            ?: return@withContext LlmResponse.Failure(AiLlmErrors.MISSING_KEY)
         val url = AiEndpointRules.resolveChatCompletionsUrl(settings.baseUrl, allowInsecure)
-            .getOrElse { return@withContext LlmResponse.Failure("Endpoint 配置无效") }
+            .getOrElse { return@withContext LlmResponse.Failure(AiLlmErrors.INVALID_ENDPOINT) }
 
         val payload = buildRequestBody(settings.model, request).toString()
         val response = try {
@@ -125,20 +126,145 @@ class OpenAiCompatibleLlmClient(
                 timeoutMs = timeoutMs,
             )
         } catch (_: Exception) {
-            return@withContext LlmResponse.Failure("无法连接模型服务")
+            return@withContext LlmResponse.Failure(AiLlmErrors.UNREACHABLE)
         }
 
         if (response.status !in 200..299) {
-            return@withContext LlmResponse.Failure(httpErrorMessage(response.status))
+            return@withContext LlmResponse.Failure(AiLlmErrors.httpMessage(response.status))
         }
         val body = response.body?.takeIf { it.isNotBlank() }
-            ?: return@withContext LlmResponse.Failure("模型响应为空")
+            ?: return@withContext LlmResponse.Failure(AiLlmErrors.EMPTY_RESPONSE)
         parseResponse(body)
     }
 
-    private fun buildRequestBody(model: String, request: LlmRequest): JsonObject = buildJsonObject {
+    override suspend fun stream(
+        request: LlmRequest,
+        onTextDelta: (String) -> Unit,
+        stopped: () -> Boolean,
+    ): LlmResponse = withContext(Dispatchers.IO) {
+        val settings = settingsProvider()
+        if (!settings.enabled) return@withContext LlmResponse.Failure(AiLlmErrors.DISABLED)
+        if (!settings.isConfigured) return@withContext LlmResponse.Failure(AiLlmErrors.UNCONFIGURED)
+        val apiKey = apiKeyProvider()?.takeIf { it.isNotBlank() }
+            ?: return@withContext LlmResponse.Failure(AiLlmErrors.MISSING_KEY)
+        val url = AiEndpointRules.resolveChatCompletionsUrl(settings.baseUrl, allowInsecure)
+            .getOrElse { return@withContext LlmResponse.Failure(AiLlmErrors.INVALID_ENDPOINT) }
+
+        val payload = buildRequestBody(settings.model, request, stream = true).toString()
+        val text = StringBuilder()
+        val raw = StringBuilder()
+        val toolCalls = linkedMapOf<Int, StreamToolCall>()
+        var sawData = false
+        var finished = false
+        var malformed = false
+        var modelError = false
+
+        val onLine: (String) -> Unit = onLine@{ line ->
+            val trimmed = line.trim()
+            if (!sawData) raw.append(line).append('\n')
+            if (trimmed.isEmpty() || trimmed.startsWith(":")) return@onLine
+            if (!trimmed.startsWith("data:")) return@onLine
+            sawData = true
+            val chunk = trimmed.removePrefix("data:").trimStart()
+            if (chunk.isEmpty()) return@onLine
+            if (chunk == "[DONE]") {
+                finished = true
+                return@onLine
+            }
+            val root = runCatching { Json.parseToJsonElement(chunk).jsonObject }.getOrNull()
+            if (root == null) {
+                malformed = true
+                return@onLine
+            }
+            if (root["error"] != null) {
+                modelError = true
+                return@onLine
+            }
+            val choice = runCatching { root["choices"]?.jsonArray?.firstOrNull()?.jsonObject }.getOrNull()
+            if (choice?.get("finish_reason").textOrNull()?.isNotBlank() == true) finished = true
+            val delta = runCatching { choice?.get("delta")?.jsonObject }.getOrNull() ?: return@onLine
+            val piece = delta["content"]?.let(::jsonText).orEmpty()
+            if (piece.isNotEmpty()) {
+                text.append(piece)
+                onTextDelta(piece)
+            }
+            val deltas = runCatching { delta["tool_calls"]?.jsonArray }.getOrNull().orEmpty()
+            deltas.forEach { element ->
+                val item = runCatching { element.jsonObject }.getOrNull() ?: return@forEach
+                val index = item["index"].textOrNull()?.toIntOrNull() ?: toolCalls.size
+                val slot = toolCalls.getOrPut(index) { StreamToolCall() }
+                item["id"]?.let(::jsonText)?.takeIf { it.isNotBlank() }?.let { slot.id = it }
+                val function = runCatching { item["function"]?.jsonObject }.getOrNull()
+                    ?: return@forEach
+                function["name"]?.let(::jsonText)?.takeIf { it.isNotBlank() }?.let { slot.name = it }
+                function["arguments"]?.let { arguments ->
+                    if (arguments is JsonPrimitive) arguments.contentOrNull.orEmpty() else arguments.toString()
+                }?.let { slot.arguments.append(it) }
+            }
+        }
+
+        var transportFailed = false
+        val response = try {
+            streamTransport.stream(
+                url = url,
+                headers = mapOf(
+                    "Authorization" to "Bearer $apiKey",
+                    "Content-Type" to "application/json",
+                    "Accept" to "text/event-stream",
+                ),
+                body = payload.toByteArray(Charsets.UTF_8),
+                timeoutMs = timeoutMs,
+                stopped = stopped,
+                onLine = onLine,
+            )
+        } catch (_: Exception) {
+            transportFailed = true
+            null
+        }
+
+        if (transportFailed) {
+            // 服务商常在最后一帧后直接断开；已收到结束标记就按正常结束处理，否则按连接失败处理。
+            val hasContent = text.isNotEmpty() || toolCalls.isNotEmpty()
+            if (!finished || !hasContent) {
+                return@withContext LlmResponse.Failure(AiLlmErrors.UNREACHABLE)
+            }
+        } else if (response!!.status !in 200..299) {
+            return@withContext LlmResponse.Failure(AiLlmErrors.httpMessage(response.status))
+        }
+        if (modelError) return@withContext LlmResponse.Failure(AiLlmErrors.MODEL_ERROR)
+        if (!sawData) {
+            // 服务商忽略 stream：整段按非流式响应解析。
+            val body = raw.toString().trim()
+            if (body.isBlank()) return@withContext LlmResponse.Failure(AiLlmErrors.EMPTY_RESPONSE)
+            return@withContext parseResponse(body)
+        }
+        if (malformed) return@withContext LlmResponse.Failure(AiLlmErrors.MALFORMED_RESPONSE)
+        val calls = toolCalls.entries
+            .sortedBy { it.key }
+            .mapNotNull { (_, slot) ->
+                parseToolCall(
+                    buildJsonObject {
+                        put("id", slot.id)
+                        putJsonObject("function") {
+                            put("name", slot.name)
+                            put("arguments", slot.arguments.toString())
+                        }
+                    },
+                )
+            }
+        if (text.isBlank() && calls.isEmpty()) {
+            return@withContext LlmResponse.Failure(AiLlmErrors.NO_CONTENT)
+        }
+        LlmResponse.Assistant(text = text.toString(), toolCalls = calls)
+    }
+
+    private fun buildRequestBody(
+        model: String,
+        request: LlmRequest,
+        stream: Boolean = false,
+    ): JsonObject = buildJsonObject {
         put("model", model)
-        put("stream", false)
+        put("stream", stream)
         putJsonArray("messages") {
             add(
                 buildJsonObject {
@@ -157,7 +283,7 @@ class OpenAiCompatibleLlmClient(
                             putJsonObject("function") {
                                 put("name", tool.name)
                                 put("description", tool.description)
-                                put("parameters", parseSchema(tool.inputSchemaJson))
+                                put("parameters", parseSchemaOrEmptyObject(tool.inputSchemaJson))
                             }
                         },
                     )
@@ -201,28 +327,23 @@ class OpenAiCompatibleLlmClient(
         }
     }
 
-    private fun parseSchema(raw: String): JsonElement =
-        runCatching { Json.parseToJsonElement(raw) }.getOrElse {
-            buildJsonObject { put("type", "object") }
-        }
-
     private fun parseResponse(body: String): LlmResponse {
         val root = runCatching { Json.parseToJsonElement(body).jsonObject }.getOrNull()
-            ?: return LlmResponse.Failure("模型响应格式不正确")
+            ?: return LlmResponse.Failure(AiLlmErrors.MALFORMED_RESPONSE)
         if (root["error"] != null) {
-            return LlmResponse.Failure("模型返回错误")
+            return LlmResponse.Failure(AiLlmErrors.MODEL_ERROR)
         }
         val choices = runCatching { root["choices"]?.jsonArray }.getOrNull()
         val message = choices?.firstOrNull()
             ?.let { runCatching { it.jsonObject["message"]?.jsonObject }.getOrNull() }
-            ?: return LlmResponse.Failure("模型没有返回内容")
+            ?: return LlmResponse.Failure(AiLlmErrors.NO_CONTENT)
 
         val text = message["content"]?.let(::jsonText).orEmpty()
         val toolCalls = runCatching {
             message["tool_calls"]?.jsonArray?.mapNotNull(::parseToolCall).orEmpty()
-        }.getOrElse { return LlmResponse.Failure("模型响应格式不正确") }
+        }.getOrElse { return LlmResponse.Failure(AiLlmErrors.MALFORMED_RESPONSE) }
         if (text.isBlank() && toolCalls.isEmpty()) {
-            return LlmResponse.Failure("模型没有返回内容")
+            return LlmResponse.Failure(AiLlmErrors.NO_CONTENT)
         }
         return LlmResponse.Assistant(text = text, toolCalls = toolCalls)
     }
@@ -256,18 +377,16 @@ class OpenAiCompatibleLlmClient(
         }.getOrNull().orEmpty()
     }
 
-    private fun httpErrorMessage(status: Int): String = when (status) {
-        401, 403 -> "模型鉴权失败，请检查 API Key"
-        404 -> "模型接口不存在，请检查 Endpoint"
-        408, 504 -> "模型请求超时"
-        429 -> "模型请求过于频繁，请稍后再试"
-        in 500..599 -> "模型服务暂时不可用"
-        else -> "模型请求失败（HTTP $status）"
-    }
-
     private companion object {
         const val DEFAULT_TIMEOUT_MS = 30_000
         const val MAX_ID_LENGTH = 128
         const val MAX_NAME_LENGTH = 128
     }
+}
+
+/** 流式工具调用分片累积：按 index 归并 id、名称与增量参数。 */
+private class StreamToolCall {
+    var id: String = ""
+    var name: String = ""
+    val arguments = StringBuilder()
 }

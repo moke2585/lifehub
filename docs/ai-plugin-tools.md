@@ -1,8 +1,8 @@
-# AI 插件工具契约（草案 v0.1）
+# AI 插件工具契约（v1.0）
 
-- 状态：草案（待评审，未实现）
-- 日期：2026-12-07
-- 关联：[ADR-0011](decisions/0011-ai-tool-isolation.md)、[ADR-0012](decisions/0012-ai-assistant-ux.md)
+- 状态：已接受（已实现，随 [Plan 0013](plans/0013-ai-harness-plan.md) 落地）
+- 日期：2026-12-07（2026-12-09 收口为 v1.0）
+- 关联：[ADR-0011](decisions/0011-ai-tool-isolation.md)、[ADR-0012](decisions/0012-ai-assistant-ux.md)、[ADR-0013](decisions/0013-ai-provider-profiles.md)、[ADR-0014](decisions/0014-ai-streaming.md)
 - 适用范围：`plugin-api`、宿主 AI Harness、插件 APK、插件市场与 `dev-harness`
 
 本契约定义插件如何向宿主 AI 助手暴露工具、宿主如何授权与执行、以及 provider 协议 `aiTool` 的请求与响应。实现必须同时满足 [ADR-0011](decisions/0011-ai-tool-isolation.md) 的隔离与数据外发要求。
@@ -19,7 +19,7 @@
 
 **非目标**
 
-- 不在本期定义具体 LLM 厂商协议、流式 UI 或提示词模板；
+- 不在本期定义具体 LLM 厂商协议或提示词模板；流式输出与「停止生成」属于宿主范围，见 [ADR-0014](decisions/0014-ai-streaming.md)；
 - 不在本期支持工具分页协议、跨插件事务或后台自动执行；
 - 不把 AI 授权写进 `manifest.capabilities`（见 ADR-0011 决策 1）；
 - 不允许插件直接访问网络、宿主数据库或其它插件数据。
@@ -562,8 +562,8 @@ Bundle 字段复用现有协议：
 4. 是否支持本地模型端点（无数据外发）作为默认选项？
 5. 插件市场卡片是否展示 AI 能力与风险级别？
 6. 工具调用是否需要支持用户取消与并发上限？
-7. 多模型协议（OpenAI / DeepSeek / Gemini）是否共用同一工具描述格式？
+7. ~~多模型协议（OpenAI / DeepSeek / Gemini）是否共用同一工具描述格式？~~ 已结论：共用同一工具描述与授权模型，协议差异只在宿主 LLM 客户端，见 [ADR-0013](decisions/0013-ai-provider-profiles.md)。
 
 ## 15. 变更方式
 
-本契约为草案。评审通过后版本号升至 `v1.0`，并与 ADR-0011 同步改为「已接受」。字段、错误码或限额调整必须先更新本文件，再修改实现与 `dev-harness` 校验；破坏性变更需要新增 ADR。
+本契约已升为 `v1.0`。字段、错误码或限额调整必须先更新本文件，再修改实现与 `dev-harness` 校验；破坏性变更需要新增 ADR。

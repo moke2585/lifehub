@@ -35,6 +35,9 @@ object LifeHubContentWidth {
 
     /** 表单页在宽屏下的最大宽度：输入框拉满整屏会让填写变得吃力。 */
     val maxForm = 560.dp
+
+    /** 对话页在宽屏下的最大宽度：气泡与输入栏拉满整屏会让视线来回跳动。 */
+    val maxChat = 840.dp
 }
 
 /**

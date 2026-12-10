@@ -1,6 +1,7 @@
 package com.lifehub.app.ai
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -63,5 +64,87 @@ class AiEndpointRulesTest {
     fun rejectsBlankOrInvalidUrl() {
         assertNotNull(AiEndpointRules.validate("", allowInsecure = false))
         assertNotNull(AiEndpointRules.validate("ftp://api.example.com", allowInsecure = false))
+    }
+
+    @Test
+    fun appendsMessagesSuffixForAnthropic() {
+        assertEquals(
+            "https://api.anthropic.com/v1/messages",
+            AiEndpointRules.resolveAnthropicMessagesUrl(
+                "https://api.anthropic.com/v1",
+                allowInsecure = false,
+            ).getOrThrow(),
+        )
+        assertEquals(
+            "https://api.anthropic.com/v1/messages",
+            AiEndpointRules.resolveAnthropicMessagesUrl(
+                "https://api.anthropic.com/v1/messages/",
+                allowInsecure = false,
+            ).getOrThrow(),
+        )
+    }
+
+    @Test
+    fun buildsGeminiGenerateContentUrl() {
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+            AiEndpointRules.resolveGeminiGenerateContentUrl(
+                "https://generativelanguage.googleapis.com/v1beta",
+                "gemini-2.0-flash",
+                allowInsecure = false,
+            ).getOrThrow(),
+        )
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+            AiEndpointRules.resolveGeminiGenerateContentUrl(
+                "https://generativelanguage.googleapis.com/v1beta",
+                "models/gemini-2.0-flash",
+                allowInsecure = false,
+            ).getOrThrow(),
+        )
+    }
+
+    @Test
+    fun rejectsGeminiModelNameWithPathCharacters() {
+        assertNotNull(
+            AiEndpointRules.resolveGeminiGenerateContentUrl(
+                "https://generativelanguage.googleapis.com/v1beta",
+                "../secret",
+                allowInsecure = false,
+            ).exceptionOrNull(),
+        )
+        assertNotNull(
+            AiEndpointRules.resolveGeminiGenerateContentUrl(
+                "https://generativelanguage.googleapis.com/v1beta",
+                "gemini/2.0-flash",
+                allowInsecure = false,
+            ).exceptionOrNull(),
+        )
+    }
+
+    @Test
+    fun appendsModelsSuffix() {
+        assertEquals(
+            "https://api.example.com/v1/models",
+            AiEndpointRules.resolveModelsUrl(
+                "https://api.example.com/v1",
+                allowInsecure = false,
+            ).getOrThrow(),
+        )
+        assertEquals(
+            "https://api.example.com/v1/models",
+            AiEndpointRules.resolveModelsUrl(
+                "https://api.example.com/v1/models/",
+                allowInsecure = false,
+            ).getOrThrow(),
+        )
+    }
+
+    @Test
+    fun detectsLocalHosts() {
+        assertTrue(AiEndpointRules.isLocalHost("http://127.0.0.1:11434/v1"))
+        assertTrue(AiEndpointRules.isLocalHost("http://localhost:8080/v1"))
+        assertFalse(AiEndpointRules.isLocalHost("https://api.example.com/v1"))
+        assertFalse(AiEndpointRules.isLocalHost("not-a-url"))
     }
 }
