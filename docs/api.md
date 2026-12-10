@@ -28,7 +28,7 @@ manifest 的 `pluginSdkVersion` 必须与宿主 SDK 主版本一致；`minHostVe
 | `version` | `String` | 语义化版本 |
 | `description` | `String` | 一句话说明 |
 | `publisher` | `String` | 发布者 |
-| `icon` | `String?` | 宿主图标标识，如 `ledger`、`memo`、`travel` |
+| `icon` | `String?` | 宿主图标标识，如 `ledger`、`memo`、`travel`、`lunasprout` |
 | `minHostVersion` | `Int` | 最低宿主 `versionCode` |
 | `maxHostVersion` | `Int?` | 最高宿主 `versionCode` |
 | `pluginSdkVersion` | `Int` | 插件 SDK 主版本 |

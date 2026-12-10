@@ -9,10 +9,11 @@ lifehub/                    宿主、插件 SDK、构建与文档
 lifehub-plugin-ledger/      记账插件
 lifehub-plugin-memo/        任务清单插件
 lifehub-plugin-travel/      旅迹插件
+lifehub-plugin-lunasprout/  月芽插件
 lifehub-plugin-index/       插件索引与签名
 ```
 
-宿主 `settings.gradle.kts` 通过 `projectDir` 引入同级插件仓库。修改插件协议或宿主接口时，需要同时检查四个仓库的构建与文档。
+宿主 `settings.gradle.kts` 通过 `projectDir` 引入同级插件仓库。修改插件协议或宿主接口时，需要同时检查宿主与各插件仓库的构建与文档。
 
 ## 分支与提交
 

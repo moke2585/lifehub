@@ -120,7 +120,7 @@
   - `LIFEHUB_RELEASE_KEY_ALIAS`
   - `LIFEHUB_RELEASE_KEY_PASSWORD`
 - CI 使用 GitHub Secrets：`LIFEHUB_KEYSTORE_BASE64`、`LIFEHUB_RELEASE_STORE_PASSWORD`、`LIFEHUB_RELEASE_KEY_ALIAS`、`LIFEHUB_RELEASE_KEY_PASSWORD`。
-- `release.yml` 会检出同名的三个插件仓库到宿主同级目录；公开仓库使用默认 token，私有仓库需额外配置 `LIFEHUB_PLUGIN_REPOS_TOKEN`（contents: read）。
+- `release.yml` 会检出同名的四个插件仓库到宿主同级目录；公开仓库使用默认 token，私有仓库需额外配置 `LIFEHUB_PLUGIN_REPOS_TOKEN`（contents: read）。
 - 插件 APK（`plugins/memo-apk`）复用同一组 `lifehub.release.*` 属性或 `LIFEHUB_RELEASE_*` 环境变量；未配置签名时 release 构建产出未签名包。
 - 索引签名使用独立 ECDSA P-256 密钥：公钥为 `keys/index-2026-11.pem`（索引仓库与 App 内置同一份），私钥只存放在索引仓库 Environment `index-signing` 的 Secret `INDEX_EC_P256_PRIVATE_KEY_B64`，`INDEX_KEY_ID=index-2026-11`。
 - memo 仓库需配置相同的 4 个签名 Secrets；索引仓库需创建 Environment `index-signing`（required reviewers）并配置上述两个索引签名 Secrets。

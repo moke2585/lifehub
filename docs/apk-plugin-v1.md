@@ -80,10 +80,10 @@ JSON 序列化使用 `plugin-api` 中的 `PluginActionRequest`、`PluginActionRe
 | v2 | 大响应分片，单次 ≤512 KiB，单传输 ≤32 MiB | 是 |
 
 - 宿主 `PluginApkProtocol.isCompatible(version)` 接受 `1..2`。
-- 任务清单与记账 provider 显式返回 `1`，不使用分片，保持与旧宿主兼容。
+- 任务清单、记账与月芽 provider 显式返回 `1`，不使用分片，保持与旧宿主兼容。
 - 旅迹 provider 返回 `2`，使用分片。
 - 旧宿主只接受 `version == 1`，因此不会发现 v2 插件；这避免旧宿主收到无法解析的分片响应。
-- 静态元数据中的 `protocol` 与 provider `version` 语义一致（记账、任务清单为 `1`，旅迹为 `2`）；新宿主在发现阶段即可完成兼容性判断。
+- 静态元数据中的 `protocol` 与 provider `version` 语义一致（记账、任务清单、月芽为 `1`，旅迹为 `2`）；新宿主在发现阶段即可完成兼容性判断。
 
 ### 3.1 懒加载与受限状态
 

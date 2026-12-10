@@ -5,7 +5,7 @@
 ## 工作原则
 
 1. **最小改动**：只改与任务直接相关的文件；不顺手重构、不引入未要求的抽象。
-2. **不跨仓库混提交**：宿主、ledger、memo、travel、index 各自独立 Git 仓库，分别提交。
+2. **不跨仓库混提交**：宿主、ledger、memo、travel、lunasprout、index 各自独立 Git 仓库，分别提交。
 3. **不提交生成物与密钥**：`build/`、`.gradle/`、`local.properties`、`*.jks`、`*.keystore`、签名口令一律不入库。
 4. **协议改动必须同步文档**：`plugin-api`、页面 schema、APK 协议、备份格式、索引格式变更时，更新 `docs/` 对应文档和插件 README。
 5. **数据优先安全**：任何迁移/备份改动都必须保证失败可回滚、旧库保留、不写入空快照。
@@ -36,7 +36,7 @@
 
 ## 禁止事项
 
-- 不要在宿主重新内置业务插件（记账/任务清单/旅迹）。
+- 不要在宿主重新内置业务插件（记账/任务清单/旅迹/月芽）。
 - 不要恢复已删除的 `design.md`、`plan.md`、`plugin-market-plan.md` 等过程文档。
 - 不要让 `plugin-api` 依赖 Android API；Android 相关代码放 `plugin-runtime` 或插件 APK 模块。
 - 不要绕过能力代理直接读写插件数据。

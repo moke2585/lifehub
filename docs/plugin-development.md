@@ -12,7 +12,7 @@
 | `.lhplugin` | 纯声明式、需要离线分发的插件 | ZIP：manifest + pages + 资源 + `manifest.sig` | 索引 + 文件下载 |
 | APK 插件 | 需要 Kotlin、SQLite、Android API 或宿主设备服务的插件 | 独立 application 模块 + `ContentProvider` | 独立 APK Release |
 
-第一方业务插件（记账、任务清单、旅迹）均以 APK 插件分发，不编译进宿主 APK。纯声明式模板无法凭空产生业务数据；需要动态数据的插件应使用 APK 形态或由宿主注册数据源。
+第一方业务插件（记账、任务清单、旅迹、月芽）均以 APK 插件分发，不编译进宿主 APK。纯声明式模板无法凭空产生业务数据；需要动态数据的插件应使用 APK 形态或由宿主注册数据源。
 
 ## 2. 包结构
 

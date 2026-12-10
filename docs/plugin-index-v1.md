@@ -119,7 +119,7 @@ v1 不接受未知字段；新增字段需要提升 `schema`。
 
 ## 6. 发布与审核流程
 
-1. memo 仓库打 `v*` 标签：CI 检出宿主与 ledger/travel 到同级目录，构建签名 APK，上传 APK、`.sha256` 与 `plugin-release.json` 到 memo 的 GitHub Release。
+1. 插件仓库打 `v*` 标签：CI 检出宿主与其余插件仓库（ledger、memo、travel、lunasprout）到同级目录，构建签名 APK，上传 APK、`.sha256` 与 `plugin-release.json` 到该仓库的 GitHub Release。
 2. 索引仓库 `scan.yml` 定时或手动扫描最新 Release：下载产物、复核 SHA-256、用 `apksigner`/`aapt2` 复核包名、版本与证书指纹、检查签名者连续性，生成 `registry.json` 变更并开 PR。
 3. 维护者逐项审核 PR（来源、哈希、签名者、能力、版本）后合并。
 4. `sign.yml` 在 `index-signing` 环境审批后用 `IndexSignatureTool` 签名 `registry.json`，提交 `registry.sig`。

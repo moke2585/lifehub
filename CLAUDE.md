@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-LifeHub 是一个 Android 插件化生活聚合宿主（Kotlin + Jetpack Compose Material3）。宿主负责插件发现、能力授权、声明式页面渲染、私有存储、加密备份、插件市场与安全隔离；业务插件（记账、任务清单、旅迹）由同级独立仓库以 headless APK 分发，宿主 APK 不内置业务插件。
+LifeHub 是一个 Android 插件化生活聚合宿主（Kotlin + Jetpack Compose Material3）。宿主负责插件发现、能力授权、声明式页面渲染、私有存储、加密备份、插件市场与安全隔离；业务插件（记账、任务清单、旅迹、月芽）由同级独立仓库以 headless APK 分发，宿主 APK 不内置业务插件。
 
 - 包名：Release `com.lifehub.app`，Debug `com.lifehub.app.debug`
 - minSdk 26，targetSdk/compileSdk 36；Release 仅 `arm64-v8a`
@@ -17,10 +17,11 @@ lifehub/                    本仓库：宿主、plugin-api、plugin-runtime、d
 ../lifehub-plugin-ledger/   记账插件（共享库 + apk 模块）
 ../lifehub-plugin-memo/     任务清单插件（共享库 + apk 模块）
 ../lifehub-plugin-travel/   旅迹插件（共享库 + apk 模块）
+../lifehub-plugin-lunasprout/ 月芽插件（共享库 + apk 模块）
 ../lifehub-plugin-index/    索引 registry.json 与签名
 ```
 
-`settings.gradle.kts` 用 `projectDir` 引入同级插件。单独签出本仓库无法构建插件 APK；构建插件/校验需要四个仓库就位。
+`settings.gradle.kts` 用 `projectDir` 引入同级插件。单独签出本仓库无法构建插件 APK；构建插件/校验需要宿主与四个同级插件仓库就位。
 
 ## 构建环境
 
@@ -78,7 +79,7 @@ $env:JAVA_HOME="C:\path\to\jdk-17"
 
 - 方法：`version`、`manifest`、`page`、`action`、`data`、`exportBackup`、`importBackup`、`chunk`、`chunkDone`。
 - 单次 Binder 载荷 512 KiB；大响应由 provider 写 cache，宿主按 256 KiB 分片拉取，SHA-256 校验，单次传输上限 32 MiB。
-- 宿主 `isCompatible(1..2)`；memo/ledger 返回 v1，travel 返回 v2。
+- 宿主 `isCompatible(1..2)`；memo/ledger/lunasprout 返回 v1，travel 返回 v2。
 - `PluginActionDispatcher`/`PluginDataDispatcher` 对 `EXTERNAL_APK` **优先走 provider**，不能回落到同 ID 内置 handler。
 - 未安装插件不再保留首页占位；`ApkPluginPackageSource.placeholders()` 返回空。
 
@@ -129,7 +130,7 @@ $env:JAVA_HOME="C:\path\to\jdk-17"
 
 - 同 `pluginId` 同时存在内置与 APK 会冲突；当前业务插件只走 APK。
 - 宿主设备服务 provider 只接受已发现插件的包名；插件在宿主注册表加载前调用会被拒绝。
-- `settings.gradle.kts` 必须能找到四个同级仓库；缺失会导致配置失败。
+- `settings.gradle.kts` 必须能找到四个同级插件仓库（ledger、memo、travel、lunasprout）；缺失会导致配置失败。
 - 本机 Gradle daemon 可能 OOM；使用 `-Dorg.gradle.jvmargs=-Xmx1024m` 或 `--no-daemon --max-workers=1`。
 - Debug/Release 签名不同；切换插件安装前先卸载旧包。
 - 备份导入仍受 512 KiB 限制，导出已支持分片。

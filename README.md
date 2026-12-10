@@ -32,6 +32,7 @@
 | [lifehub-plugin-ledger](https://github.com/moke2585/lifehub-plugin-ledger) | 第一方插件仓库 |
 | [lifehub-plugin-memo](https://github.com/moke2585/lifehub-plugin-memo) | 第一方插件仓库 |
 | [lifehub-plugin-travel](https://github.com/moke2585/lifehub-plugin-travel) | 第一方插件仓库 |
+| [lifehub-plugin-lunasprout](https://github.com/moke2585/lifehub-plugin-lunasprout) | 第一方插件仓库 |
 | [lifehub-plugin-index](https://github.com/moke2585/lifehub-plugin-index) | 插件索引 `registry.json` 与签名 |
 
 `settings.gradle.kts` 通过 `projectDir` 把同级插件目录纳入同一次 Gradle 构建，Git 历史互不包含；单独签出宿主无法构建插件 APK。业务插件不编译进宿主 APK，安装后由 APK provider 提供页面与数据。
@@ -43,6 +44,7 @@ git clone https://github.com/moke2585/lifehub.git
 git clone https://github.com/moke2585/lifehub-plugin-ledger.git
 git clone https://github.com/moke2585/lifehub-plugin-memo.git
 git clone https://github.com/moke2585/lifehub-plugin-travel.git
+git clone https://github.com/moke2585/lifehub-plugin-lunasprout.git
 
 cd lifehub
 # local.properties（不要提交）：sdk.dir=C\:\\Android\\Sdk
