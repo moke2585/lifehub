@@ -51,8 +51,11 @@
 - [x] `:app:testDebugUnitTest`、`:ai-harness:test`（23 项）与 `:app:lintDebug` 通过。
 - [x] 宿主 Release 工作流通过（标签 `v1.4.0`）：插件校验与测试 → keystore → 签名 APK → `apksigner verify` → 上传产物；Android CI（main）同时通过。
 - [x] 真机 Samsung SM-X610（Android 16）验证：档案切换与模型刷新（硅基流动 91 个模型）、流式输出与停止生成、读写工具闭环、对话页宽屏收敛与回到底部、首页等高卡片、市场/设置/搜索宽度收敛、外观主题预览卡；深浅色均走查。
-- [ ] 记录签名 APK 字节数、证书 SHA-256 与 APK SHA-256（从工作流产物 `build-info.txt` 与验签日志补录）。
-- [ ] GitHub Release v1.4.0 发布（手动创建并上传 `app-release.apk`、`app-release.sha256`、`build-info.txt`）。
+- [x] 记账插件 v1.9.2 发布流水线通过（develop→main，`84eba6d`）：`ledger-apk-release.apk` 1,147,215 字节，versionCode 7，SHA-256 `1B38411A185278B16D70FABD2CE5C74F3DCC786333402B446489866B42B54F77`。
+- [x] 任务清单插件 v1.2.2 发布流水线通过（develop→main，`963628b`）：`memo-apk-release.apk` 1,072,694 字节，versionCode 5，SHA-256 `22092BD995532AC66FF6B2809EDD39F03FB4B6F55BD2F0B5BB5B83F409C10991`。
+- [ ] 记录宿主签名 APK 字节数、证书 SHA-256 与 APK SHA-256（从工作流产物 `build-info.txt` 与验签日志补录）。
+- [ ] GitHub Release v1.4.0 发布（Actions → Release → Run workflow，`tag` 填 `v1.4.0`，工作流会自动建 Release 并上传资产）。
+- [ ] 索引仓库扫描插件 Release 后开 PR，合并并签名 `registry.json`（记账 1.9.2、任务清单 1.2.2）。
 
 1.3.0 发布构建（2026-12-07，插件静态发现、双轨页面与图表修复）：
 
