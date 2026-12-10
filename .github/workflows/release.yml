@@ -4,6 +4,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "要构建并发布的标签（例如 v1.4.0）；用于给已推送的标签补建 Release"
+        required: true
+        default: ""
 
 permissions:
   contents: read
@@ -11,8 +16,22 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    # 创建 Release 需要写权限；插件仓库检出仍只需读。
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
+      - name: Validate release tag
+        run: |
+          case "$RELEASE_TAG" in
+            v*) ;;
+            *) echo "RELEASE_TAG 必须以 v 开头，当前为 ${RELEASE_TAG}" >&2; exit 1 ;;
+          esac
+
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       # 宿主构建要求插件仓库与宿主同级；公开仓库可直接用 github.token，
       # 私有仓库需额外配置 LIFEHUB_PLUGIN_REPOS_TOKEN（contents: read）。
@@ -100,3 +119,33 @@ jobs:
             app/build/outputs/apk/release/app-release.apk
             app-release.sha256
             build-info.txt
+
+      # 发布说明优先取仓库里的 docs/release-notes/<标签>.md（标签里没有时回退到默认分支），
+      # 都没有就由 GitHub 按提交自动生成；Release 已存在时只覆盖上传资产。
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          notes_path="docs/release-notes/${RELEASE_TAG}.md"
+          notes_args=(--generate-notes)
+          if [ -f "$notes_path" ]; then
+            notes_args=(--notes-file "$notes_path")
+          elif git fetch --depth=1 origin "${{ github.event.repository.default_branch }}" 2>/dev/null &&
+            git show "FETCH_HEAD:${notes_path}" > release-notes.md 2>/dev/null; then
+            notes_args=(--notes-file release-notes.md)
+          fi
+          assets=(
+            app/build/outputs/apk/release/app-release.apk
+            app-release.sha256
+            build-info.txt
+          )
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" --clobber "${assets[@]}"
+            echo "Release ${RELEASE_TAG} 已存在，已覆盖上传资产"
+          else
+            gh release create "$RELEASE_TAG" \
+              --title "LifeHub ${RELEASE_TAG#v}" \
+              "${notes_args[@]}" \
+              "${assets[@]}"
+          fi

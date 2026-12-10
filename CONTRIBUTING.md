@@ -80,7 +80,9 @@ lifehub-plugin-index/       插件索引与签名
 
 ## 发布
 
-- 宿主：推送 `v*` 标签，`release.yml` 构建签名 APK。
+- 宿主：推送 `v*` 标签，`release.yml` 构建签名 APK 并创建 GitHub Release（标题 `LifeHub <版本>`，上传 `app-release.apk`、`app-release.sha256`、`build-info.txt`）。
+- 宿主补发：已推送的标签可在 Actions → Release → Run workflow 里填标签重新构建并补建 Release。
+- 发布说明：放在 `docs/release-notes/<标签>.md`（标签里没有时工作流回退到默认分支的同名文件），都没有则按提交自动生成。
 - 插件：在对应插件仓库推送 `v*` 标签，Release 工作流构建 APK、生成 `plugin-release.json`。
 - 索引：`scan.yml` 扫描插件 Release 开 PR；合并后 `sign.yml` 在 `index-signing` 环境签名 `registry.json`。
 - 签名私钥、口令、keystore 不得提交到仓库；只通过 GitHub Secrets 或本机 Gradle 属性注入。
