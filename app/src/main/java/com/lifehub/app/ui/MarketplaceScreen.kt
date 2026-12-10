@@ -4,7 +4,9 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,8 +18,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -63,7 +66,10 @@ import com.lifehub.app.market.MarketplaceViewModel
 import com.lifehub.app.market.index.PluginIndexSource
 import com.lifehub.app.market.install.VerifiedApk
 import com.lifehub.app.plugin.runtime.index.IndexedPlugin
+import com.lifehub.app.ui.theme.LifeHubContentWidth
 import com.lifehub.app.ui.theme.LifeHubSpacing
+import com.lifehub.app.ui.theme.pressScale
+import com.lifehub.app.ui.theme.staggeredAppearance
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -228,46 +234,54 @@ private fun MarketplaceScreen(
                 }
             }
 
-            else -> LazyColumn(
+            else -> Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
-                contentPadding = PaddingValues(LifeHubSpacing.lg),
-                verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.md),
+                contentAlignment = Alignment.TopCenter,
             ) {
-                item { IndexStatusBanner(state) }
-                item {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        leadingIcon = {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_search),
-                                contentDescription = null,
-                            )
-                        },
-                        placeholder = { Text(stringResource(R.string.market_search_placeholder)) },
-                        shape = MaterialTheme.shapes.medium,
-                    )
-                }
-                if (entries.isEmpty()) {
+                LazyColumn(
+                    modifier = Modifier
+                        .widthIn(max = LifeHubContentWidth.maxContent)
+                        .fillMaxSize(),
+                    contentPadding = PaddingValues(LifeHubSpacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.md),
+                ) {
+                    item { IndexStatusBanner(state) }
                     item {
-                        Text(
-                            text = stringResource(R.string.market_search_empty, query.trim()),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = LifeHubSpacing.xl),
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            leadingIcon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_search),
+                                    contentDescription = null,
+                                )
+                            },
+                            placeholder = { Text(stringResource(R.string.market_search_placeholder)) },
+                            shape = MaterialTheme.shapes.medium,
                         )
                     }
-                }
-                items(entries, key = { it.plugin.pluginId }) { entry ->
-                    MarketEntryCard(
-                        entry = entry,
-                        onClick = { onOpenEntry(entry.plugin.pluginId) },
-                        onInstall = { onInstall(entry) },
-                    )
+                    if (entries.isEmpty()) {
+                        item {
+                            Text(
+                                text = stringResource(R.string.market_search_empty, query.trim()),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = LifeHubSpacing.xl),
+                            )
+                        }
+                    }
+                    itemsIndexed(entries, key = { _, entry -> entry.plugin.pluginId }) { index, entry ->
+                        MarketEntryCard(
+                            entry = entry,
+                            onClick = { onOpenEntry(entry.plugin.pluginId) },
+                            onInstall = { onInstall(entry) },
+                            modifier = Modifier.staggeredAppearance(index),
+                        )
+                    }
                 }
             }
         }
@@ -314,11 +328,18 @@ private fun MarketEntryCard(
     entry: MarketEntry,
     onClick: () -> Unit,
     onInstall: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .pressScale(interactionSource)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            ),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),

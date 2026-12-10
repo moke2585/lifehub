@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -56,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.lifehub.app.R
+import com.lifehub.app.ui.theme.LifeHubContentWidth
 import com.lifehub.pluginapi.PluginAction
 import com.lifehub.pluginapi.PluginDataItem
 import com.lifehub.pluginapi.PluginDataResult
@@ -193,261 +196,268 @@ internal fun GlobalSearchScreen(
             )
         },
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp),
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter,
         ) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = {
-                    query = it
-                    onQueryChange(it)
-                },
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp)
-                    .focusRequester(focusRequester),
-                label = { Text(stringResource(R.string.search_placeholder)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { commitSearch(query) }),
-                leadingIcon = {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_search),
-                        contentDescription = null,
-                    )
-                },
-            )
-
-            if (scopePlugins.size > 1) {
-                Row(
+                    .widthIn(max = LifeHubContentWidth.maxContent)
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp),
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = {
+                        query = it
+                        onQueryChange(it)
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilterChip(
-                        selected = scopeId.isBlank(),
-                        onClick = {
-                            scopeId = ""
-                            onScopeChange(null)
-                        },
-                        label = { Text(stringResource(R.string.search_scope_all)) },
-                    )
-                    scopePlugins.forEach { descriptor ->
-                        FilterChip(
-                            selected = scopeId == descriptor.pluginId,
-                            onClick = {
-                                scopeId = descriptor.pluginId
-                                onScopeChange(descriptor.pluginId)
-                            },
-                            label = { Text(descriptor.displayName) },
+                        .padding(top = 12.dp)
+                        .focusRequester(focusRequester),
+                    label = { Text(stringResource(R.string.search_placeholder)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { commitSearch(query) }),
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_search),
+                            contentDescription = null,
                         )
+                    },
+                )
+
+                if (scopePlugins.size > 1) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
+                            selected = scopeId.isBlank(),
+                            onClick = {
+                                scopeId = ""
+                                onScopeChange(null)
+                            },
+                            label = { Text(stringResource(R.string.search_scope_all)) },
+                        )
+                        scopePlugins.forEach { descriptor ->
+                            FilterChip(
+                                selected = scopeId == descriptor.pluginId,
+                                onClick = {
+                                    scopeId = descriptor.pluginId
+                                    onScopeChange(descriptor.pluginId)
+                                },
+                                label = { Text(descriptor.displayName) },
+                            )
+                        }
                     }
                 }
-            }
 
-            val visibleResults = if (scopeId.isBlank()) {
-                results
-            } else {
-                results.filter { it.pluginId() == scopeId }
-            }
-            val pluginResults = visibleResults.filterIsInstance<GlobalSearchResult.PluginItem>()
-            val recordResults = visibleResults.filterIsInstance<GlobalSearchResult.RecordItem>()
+                val visibleResults = if (scopeId.isBlank()) {
+                    results
+                } else {
+                    results.filter { it.pluginId() == scopeId }
+                }
+                val pluginResults = visibleResults.filterIsInstance<GlobalSearchResult.PluginItem>()
+                val recordResults = visibleResults.filterIsInstance<GlobalSearchResult.RecordItem>()
 
-            if (searched && visibleResults.isNotEmpty()) {
-                Text(
-                    text = stringResource(R.string.search_count, visibleResults.size),
-                    modifier = Modifier.padding(top = 10.dp),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+                if (searched && visibleResults.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.search_count, visibleResults.size),
+                        modifier = Modifier.padding(top = 10.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
 
-            when {
-                query.isBlank() -> Column {
-                    if (recentSearches.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                when {
+                    query.isBlank() -> Column {
+                        if (recentSearches.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.search_recent),
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                TextButton(onClick = onClearRecent) {
+                                    Text(
+                                        text = stringResource(R.string.search_clear_recent),
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                recentSearches.forEach { entry ->
+                                    val scopeName = scopePlugins
+                                        .firstOrNull { it.pluginId == entry.scopeId }
+                                        ?.displayName
+                                    val removeLabel = stringResource(
+                                        R.string.search_recent_remove,
+                                        entry.keyword,
+                                    )
+                                    InputChip(
+                                        selected = false,
+                                        onClick = {
+                                            query = entry.keyword
+                                            scopeId = entry.scopeId
+                                            onQueryChange(entry.keyword)
+                                            onScopeChange(entry.scopeId.ifBlank { null })
+                                            onCommitSearch(
+                                                entry.keyword,
+                                                entry.scopeId.ifBlank { null },
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                if (scopeName != null) {
+                                                    "${entry.keyword} · $scopeName"
+                                                } else {
+                                                    entry.keyword
+                                                },
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            Icon(
+                                                painter = painterResource(R.drawable.ic_close),
+                                                contentDescription = removeLabel,
+                                                modifier = Modifier
+                                                    .size(16.dp)
+                                                    .clickable { onRemoveRecent(entry) },
+                                            )
+                                        },
+                                        modifier = Modifier.semantics {
+                                            customActions = listOf(
+                                                CustomAccessibilityAction(removeLabel) {
+                                                    onRemoveRecent(entry)
+                                                    true
+                                                },
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        if (recentPlugins.isNotEmpty()) {
                             Text(
-                                text = stringResource(R.string.search_recent),
-                                modifier = Modifier.weight(1f),
+                                text = stringResource(R.string.search_recent_visited),
+                                modifier = Modifier.padding(top = 18.dp),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            TextButton(onClick = onClearRecent) {
-                                Text(
-                                    text = stringResource(R.string.search_clear_recent),
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
+                            Column {
+                                recentPlugins.forEach { descriptor ->
+                                    PluginResultRow(
+                                        descriptor = descriptor,
+                                        keyword = "",
+                                        onClick = { onOpenPlugin(descriptor.pluginId) },
+                                    )
+                                }
                             }
                         }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            recentSearches.forEach { entry ->
-                                val scopeName = scopePlugins
-                                    .firstOrNull { it.pluginId == entry.scopeId }
-                                    ?.displayName
-                                val removeLabel = stringResource(
-                                    R.string.search_recent_remove,
-                                    entry.keyword,
-                                )
-                                InputChip(
-                                    selected = false,
-                                    onClick = {
-                                        query = entry.keyword
-                                        scopeId = entry.scopeId
-                                        onQueryChange(entry.keyword)
-                                        onScopeChange(entry.scopeId.ifBlank { null })
-                                        onCommitSearch(
-                                            entry.keyword,
-                                            entry.scopeId.ifBlank { null },
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            if (scopeName != null) {
-                                                "${entry.keyword} · $scopeName"
-                                            } else {
-                                                entry.keyword
-                                            },
-                                        )
-                                    },
-                                    trailingIcon = {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_close),
-                                            contentDescription = removeLabel,
-                                            modifier = Modifier
-                                                .size(16.dp)
-                                                .clickable { onRemoveRecent(entry) },
-                                        )
-                                    },
-                                    modifier = Modifier.semantics {
-                                        customActions = listOf(
-                                            CustomAccessibilityAction(removeLabel) {
-                                                onRemoveRecent(entry)
-                                                true
-                                            },
-                                        )
-                                    },
-                                )
-                            }
-                        }
+                        SearchHint()
                     }
-                    if (recentPlugins.isNotEmpty()) {
+                    loading -> Row(
+                        modifier = Modifier.padding(top = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                        )
                         Text(
-                            text = stringResource(R.string.search_recent_visited),
-                            modifier = Modifier.padding(top = 18.dp),
-                            style = MaterialTheme.typography.labelLarge,
+                            text = stringResource(R.string.search_loading),
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Column {
-                            recentPlugins.forEach { descriptor ->
+                    }
+
+                    searched && visibleResults.isEmpty() -> Column(
+                        modifier = Modifier.padding(top = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.search_empty_query,
+                                query.trim(),
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            text = stringResource(R.string.search_empty_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    else -> LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = 8.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (pluginResults.isNotEmpty()) {
+                            item {
+                                SearchSectionHeader(
+                                    title = stringResource(R.string.search_section_plugins),
+                                    count = pluginResults.size,
+                                )
+                            }
+                            items(pluginResults, key = { "plugin-${it.descriptor.pluginId}" }) { result ->
                                 PluginResultRow(
-                                    descriptor = descriptor,
-                                    keyword = "",
-                                    onClick = { onOpenPlugin(descriptor.pluginId) },
+                                    descriptor = result.descriptor,
+                                    keyword = query.trim(),
+                                    onClick = {
+                                        commitSearch(query)
+                                        onOpenPlugin(result.descriptor.pluginId)
+                                    },
                                 )
                             }
                         }
-                    }
-                    SearchHint()
-                }
-                loading -> Row(
-                    modifier = Modifier.padding(top = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                    )
-                    Text(
-                        text = stringResource(R.string.search_loading),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                searched && visibleResults.isEmpty() -> Column(
-                    modifier = Modifier.padding(top = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = stringResource(
-                            R.string.search_empty_query,
-                            query.trim(),
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        text = stringResource(R.string.search_empty_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                else -> LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = 8.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    if (pluginResults.isNotEmpty()) {
-                        item {
-                            SearchSectionHeader(
-                                title = stringResource(R.string.search_section_plugins),
-                                count = pluginResults.size,
-                            )
-                        }
-                        items(pluginResults, key = { "plugin-${it.descriptor.pluginId}" }) { result ->
-                            PluginResultRow(
-                                descriptor = result.descriptor,
-                                keyword = query.trim(),
-                                onClick = {
-                                    commitSearch(query)
-                                    onOpenPlugin(result.descriptor.pluginId)
+                        if (recordResults.isNotEmpty()) {
+                            item {
+                                SearchSectionHeader(
+                                    title = stringResource(R.string.search_section_records),
+                                    count = recordResults.size,
+                                )
+                            }
+                            items(
+                                recordResults,
+                                key = { result ->
+                                    "record-${result.descriptor.pluginId}-${result.item.id}"
                                 },
-                            )
-                        }
-                    }
-                    if (recordResults.isNotEmpty()) {
-                        item {
-                            SearchSectionHeader(
-                                title = stringResource(R.string.search_section_records),
-                                count = recordResults.size,
-                            )
-                        }
-                        items(
-                            recordResults,
-                            key = { result ->
-                                "record-${result.descriptor.pluginId}-${result.item.id}"
-                            },
-                        ) { result ->
-                            RecordResultRow(
-                                result = result,
-                                keyword = query.trim(),
-                                onOpenPage = { pluginId, pageId, params ->
-                                    commitSearch(query)
-                                    onOpenPage(pluginId, pageId, params)
-                                },
-                                onOpenPlugin = { pluginId ->
-                                    commitSearch(query)
-                                    onOpenPlugin(pluginId)
-                                },
-                            )
+                            ) { result ->
+                                RecordResultRow(
+                                    result = result,
+                                    keyword = query.trim(),
+                                    onOpenPage = { pluginId, pageId, params ->
+                                        commitSearch(query)
+                                        onOpenPage(pluginId, pageId, params)
+                                    },
+                                    onOpenPlugin = { pluginId ->
+                                        commitSearch(query)
+                                        onOpenPlugin(pluginId)
+                                    },
+                                )
+                            }
                         }
                     }
                 }

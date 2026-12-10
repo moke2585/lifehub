@@ -1,12 +1,17 @@
 package com.lifehub.app.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -56,6 +61,9 @@ import com.lifehub.app.ui.theme.LifeHubSizes
 import com.lifehub.app.ui.theme.LifeHubSpacing
 import com.lifehub.app.ui.theme.LifeHubType
 import com.lifehub.app.ui.theme.LocalLifeHubSemanticColors
+import com.lifehub.app.ui.theme.pressScale
+import com.lifehub.app.ui.theme.rememberAnimatedNumericText
+import com.lifehub.app.ui.theme.shimmer
 import com.lifehub.pluginapi.PluginAction
 import com.lifehub.pluginapi.PluginDataResult
 import com.lifehub.pluginapi.PluginDataTone
@@ -182,13 +190,19 @@ internal fun HomeWidgetSection(
                 index += 1
             }
             if (row.size >= 2) {
-                Row(horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.md)) {
+                // 同一行的小组件拉到等高，卡片底边对齐。
+                Row(
+                    modifier = Modifier.height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.md),
+                ) {
                     row.forEach { ref ->
                         HomeWidgetCard(
                             ref = ref,
                             loadData = loadData,
                             onOpen = onOpen,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
                             refreshToken = refreshTokens[ref.descriptor.pluginId] ?: 0,
                         )
                     }
@@ -369,10 +383,16 @@ private fun HomeWidgetCard(
         onOpen(ref.descriptor.pluginId, pageId, params)
     }
 
+    val interactionSource = remember { MutableInteractionSource() }
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = openWidget),
+            .pressScale(interactionSource)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = openWidget,
+            ),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
@@ -419,18 +439,20 @@ private fun HomeWidgetCard(
             }
 
             when (val current = state) {
-                HomeWidgetState.Loading -> Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm),
+                HomeWidgetState.Loading -> Column(
+                    verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm),
                 ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
-                        strokeWidth = 2.dp,
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.55f)
+                            .height(24.dp)
+                            .shimmer(MaterialTheme.shapes.extraSmall),
                     )
-                    Text(
-                        text = stringResource(R.string.home_widget_loading),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.35f)
+                            .height(12.dp)
+                            .shimmer(MaterialTheme.shapes.extraSmall),
                     )
                 }
 
@@ -516,7 +538,7 @@ private fun HomeWidgetSummary(
         return
     }
     Text(
-        text = if (masked) "••••" else hero.value,
+        text = if (masked) "••••" else rememberAnimatedNumericText(hero.value),
         style = MaterialTheme.typography.titleLarge.merge(LifeHubType.tabularNumbers),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -559,7 +581,7 @@ private fun HomeWidgetProgress(
             modifier = Modifier.weight(1f),
         )
         Text(
-            text = if (masked) "••••" else metric.value,
+            text = if (masked) "••••" else rememberAnimatedNumericText(metric.value),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,

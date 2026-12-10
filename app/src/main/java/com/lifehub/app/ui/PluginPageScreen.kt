@@ -59,6 +59,7 @@ import com.lifehub.app.R
 import com.lifehub.app.render.PluginPageRenderer
 import com.lifehub.app.ui.theme.LifeHubContentWidth
 import com.lifehub.app.ui.theme.LifeHubSpacing
+import com.lifehub.app.ui.theme.shimmer
 import com.lifehub.pluginapi.PluginAction
 import com.lifehub.pluginapi.PluginActionRequest
 import com.lifehub.pluginapi.PluginActionResult
@@ -426,28 +427,19 @@ private fun PluginPageSkeleton() {
                         modifier = Modifier
                             .fillMaxWidth(0.3f)
                             .height(12.dp)
-                            .background(
-                                MaterialTheme.colorScheme.surfaceVariant,
-                                MaterialTheme.shapes.extraSmall,
-                            ),
+                            .shimmer(MaterialTheme.shapes.extraSmall),
                     )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(0.7f)
                             .height(20.dp)
-                            .background(
-                                MaterialTheme.colorScheme.surfaceVariant,
-                                MaterialTheme.shapes.extraSmall,
-                            ),
+                            .shimmer(MaterialTheme.shapes.extraSmall),
                     )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(0.5f)
                             .height(12.dp)
-                            .background(
-                                MaterialTheme.colorScheme.surfaceVariant,
-                                MaterialTheme.shapes.extraSmall,
-                            ),
+                            .shimmer(MaterialTheme.shapes.extraSmall),
                     )
                 }
             }

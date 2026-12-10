@@ -11,6 +11,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
@@ -167,6 +168,8 @@ import com.lifehub.app.ui.theme.LifeHubType
 import com.lifehub.app.ui.theme.LocalLifeHubChartColors
 import com.lifehub.app.ui.theme.LocalLifeHubSemanticColors
 import com.lifehub.app.ui.theme.LocalReduceMotion
+import com.lifehub.app.ui.theme.rememberAnimatedNumericText
+import com.lifehub.app.ui.theme.pressScale
 import com.lifehub.app.ui.theme.rememberPressScale
 import com.lifehub.pluginapi.PluginAction
 import com.lifehub.pluginapi.PluginActionRequest
@@ -1019,7 +1022,7 @@ private fun MetricTile(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = metric.value,
+                text = rememberAnimatedNumericText(metric.value),
                 style = MaterialTheme.typography.titleMedium.merge(LifeHubType.tabularNumbers),
                 fontWeight = FontWeight.SemiBold,
                 color = if (metric.tone == PluginDataTone.NEUTRAL) {
@@ -3919,9 +3922,16 @@ private fun PluginCardItem(
     onTrigger: (PluginAction) -> Unit,
 ) {
     val clickAction = item.clickAction ?: item.actions.firstOrNull { it.action is PluginAction.Navigate }?.action
+    val interactionSource = remember { MutableInteractionSource() }
     PluginCard(
         modifier = if (clickAction != null) {
-            Modifier.clickable { onTrigger(clickAction) }
+            Modifier
+                .pressScale(interactionSource)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
+                    onClick = { onTrigger(clickAction) },
+                )
         } else {
             Modifier
         },

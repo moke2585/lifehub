@@ -6,7 +6,9 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -27,13 +29,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -47,7 +52,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -68,6 +72,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -100,7 +105,9 @@ import com.lifehub.app.plugin.apk.PluginLaunchSettings
 import com.lifehub.app.update.AppUpdateRelease
 import com.lifehub.app.update.AppUpdateState
 import com.lifehub.app.ui.theme.LifeHubContentWidth
+import com.lifehub.app.ui.theme.LifeHubDarkColors
 import com.lifehub.app.ui.theme.LifeHubElevation
+import com.lifehub.app.ui.theme.LifeHubLightColors
 import com.lifehub.app.ui.theme.LifeHubSizes
 import com.lifehub.app.ui.theme.LifeHubSpacing
 import com.lifehub.app.ui.theme.LifeHubExpressiveShapes
@@ -109,7 +116,9 @@ import com.lifehub.app.ui.theme.LifeHubTheme
 import com.lifehub.app.ui.theme.LocalReduceMotion
 import com.lifehub.app.ui.theme.LocalThemePreferenceStore
 import com.lifehub.app.ui.theme.ThemeMode
+import com.lifehub.app.ui.theme.pressScale
 import com.lifehub.app.ui.theme.rememberPressScale
+import com.lifehub.app.ui.theme.staggeredAppearance
 import com.lifehub.pluginapi.PluginApiVersion
 import com.lifehub.pluginapi.PluginDataResult
 import com.lifehub.pluginapi.PluginDescriptor
@@ -482,25 +491,16 @@ internal fun AppearanceDialog(
         title = { Text(stringResource(R.string.appearance_title)) },
         text = {
             Column {
-                ThemeMode.entries.forEach { mode ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelect(mode) }
-                            .padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm),
+                ) {
+                    ThemeMode.entries.forEach { mode ->
+                        ThemeModeCard(
+                            mode = mode,
                             selected = mode == current,
                             onClick = { onSelect(mode) },
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = when (mode) {
-                                ThemeMode.SYSTEM -> stringResource(R.string.appearance_system)
-                                ThemeMode.LIGHT -> stringResource(R.string.appearance_light)
-                                ThemeMode.DARK -> stringResource(R.string.appearance_dark)
-                            },
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
@@ -530,6 +530,134 @@ internal fun AppearanceDialog(
             }
         },
     )
+}
+
+/** 主题预览卡：直接画出该主题下的迷你界面，选中时描主色边。 */
+@Composable
+private fun ThemeModeCard(
+    mode: ThemeMode,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val label = when (mode) {
+        ThemeMode.SYSTEM -> stringResource(R.string.appearance_system)
+        ThemeMode.LIGHT -> stringResource(R.string.appearance_light)
+        ThemeMode.DARK -> stringResource(R.string.appearance_dark)
+    }
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .selectable(
+                selected = selected,
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .pressScale(interactionSource)
+            .padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(72.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .border(
+                    width = if (selected) 2.dp else 1.dp,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                ),
+        ) {
+            when (mode) {
+                ThemeMode.SYSTEM -> Row(modifier = Modifier.fillMaxSize()) {
+                    ThemePreviewPane(
+                        colors = LifeHubLightColors,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+                    ThemePreviewPane(
+                        colors = LifeHubDarkColors,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+                }
+
+                ThemeMode.LIGHT -> ThemePreviewPane(
+                    colors = LifeHubLightColors,
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                ThemeMode.DARK -> ThemePreviewPane(
+                    colors = LifeHubDarkColors,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
+    }
+}
+
+/** 迷你界面：一段标题、两行正文与一个主色按钮，颜色取自指定主题。 */
+@Composable
+private fun ThemePreviewPane(
+    colors: ColorScheme,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .background(colors.surface)
+            .padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .width(22.dp)
+                .height(6.dp)
+                .clip(CircleShape)
+                .background(colors.primary),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.8f)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(colors.surfaceVariant),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.55f)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(colors.surfaceVariant),
+        )
+        Spacer(modifier = Modifier.weight(1f))
+        Box(
+            modifier = Modifier
+                .align(Alignment.End)
+                .width(20.dp)
+                .height(10.dp)
+                .clip(CircleShape)
+                .background(colors.primaryContainer),
+        )
+    }
 }
 
 @Composable
@@ -1222,29 +1350,6 @@ private fun HomeHero(
                 }
             }
         }
-    }
-}
-
-/** 工具卡分批入场：按行序错开 40ms，淡入同时轻微上移，减少“整页同时闪现”的生硬感。 */
-@Composable
-private fun Modifier.staggeredAppearance(index: Int): Modifier {
-    val reduceMotion = LocalReduceMotion.current
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { visible = true }
-    val alpha by animateFloatAsState(
-        targetValue = if (visible || reduceMotion) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = LifeHubMotion.medium,
-            delayMillis = index.coerceIn(0, 6) * 40,
-        ),
-        label = "stagger-alpha",
-    )
-    return graphicsLayer {
-        this.alpha = alpha
-        translationY = 12.dp.toPx() * (1f - alpha)
-        val scale = 0.97f + 0.03f * alpha
-        scaleX = scale
-        scaleY = scale
     }
 }
 
