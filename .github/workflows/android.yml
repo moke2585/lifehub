@@ -34,11 +34,19 @@ jobs:
           token: ${{ secrets.LIFEHUB_PLUGIN_REPOS_TOKEN || github.token }}
           path: plugin-src/travel
 
+      - name: Checkout lunasprout plugin repository
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository_owner }}/lifehub-plugin-lunasprout
+          token: ${{ secrets.LIFEHUB_PLUGIN_REPOS_TOKEN || github.token }}
+          path: plugin-src/lunasprout
+
       - name: Arrange sibling plugin repositories
         run: |
           mv plugin-src/ledger ../lifehub-plugin-ledger
           mv plugin-src/memo ../lifehub-plugin-memo
           mv plugin-src/travel ../lifehub-plugin-travel
+          mv plugin-src/lunasprout ../lifehub-plugin-lunasprout
           rmdir plugin-src
 
       - name: Check generated v1 pages
