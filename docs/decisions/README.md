@@ -18,7 +18,10 @@
 | [ADR-0008](0008-market-index-signing.md) | 插件索引审核与签名 | 已接受 | 2026-11-24 |
 | [ADR-0009](0009-plugin-static-discovery.md) | 插件静态发现与懒加载 Provider | 提议（待真机验证） | 2026-12-06 |
 | [ADR-0010](0010-savings-pot.md) | 记账存钱罐与月度结转机制 | 已接受（阶段 0 契约冻结） | 2026-12-07 |
-| [ADR-0011](0011-ai-tool-isolation.md) | AI 工具隔离、数据外发与分级授权 | 提议（草案，待评审） | 2026-12-07 |
-| [ADR-0012](0012-ai-assistant-ux.md) | AI 助手交互与入口：分阶段导航、对话结构、语音与跨页上下文 | 提议（草案，待评审） | 2026-12-07 |
+| [ADR-0011](0011-ai-tool-isolation.md) | AI 工具隔离、数据外发与分级授权 | 已接受 | 2026-12-07 |
+| [ADR-0012](0012-ai-assistant-ux.md) | AI 助手交互与入口：分阶段导航、对话结构、语音与跨页上下文 | 已接受 | 2026-12-07 |
+| [ADR-0013](0013-ai-provider-profiles.md) | AI 供应商档案与多协议适配 | 已接受 | 2026-12-09 |
+| [ADR-0014](0014-ai-streaming.md) | AI 对话流式输出与停止生成 | 已接受 | 2026-12-09 |
+| [ADR-0015](0015-ui-polish-and-wide-layout.md) | 界面打磨、宽屏适配与动效约定 | 已接受 | 2026-12-10 |
 
 首版范围冻结见 [scope-freeze.md](scope-freeze.md)。

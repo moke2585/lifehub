@@ -19,6 +19,7 @@
 - 加密备份：口令加密、插件数据快照、旧备份迁移与失败回滚
 - 插件市场：签名索引、ETag 缓存、离线快照、ZIP/APK 安装、SHA-256 与证书校验
 - 宿主集成：全局搜索、主页小组件、快捷创建、浅色/深色/动态取色、减少动效
+- AI 助手：多供应商档案一键切换、OpenAI / Anthropic / Gemini 三种消息协议、模型列表刷新、插件工具分级授权与写操作确认
 - 稳定性：异常计数与自动隔离，不删除用户数据
 
 ## 仓库布局
@@ -96,6 +97,20 @@ APK 插件可通过宿主导出的 provider 调用摄像头、通知与日历：
 
 插件启用前展示 manifest 声明的能力与用途，用户确认后才授予。禁用、卸载或自动隔离会撤销授权；新增能力必须重新征得同意。连续异常会停用插件并撤销能力，不删除数据。设备服务能力还会在确认后请求对应的 Android 运行时权限。
 
+## AI 助手（Hubby）
+
+首页顶栏打开全屏对话，抽屉进入「AI 设置」；一期不新增底部 Tab。
+
+- **多供应商档案**：可保存多套「名称 / Endpoint / 协议 / 模型 / API Key」，对话始终使用「使用中」的那一套，一键切换；内置 11 个服务商预设，也支持完全自定义。
+- **三种消息协议**：OpenAI Chat Completions、Anthropic Messages、Google Gemini generateContent，共用同一套工具描述、授权与确认逻辑。
+- **流式输出与停止生成**：回复边收边渲染，生成中可点「停止生成」并保留已输出文本；服务商不支持流式时自动回退到非流式。
+- **对话界面**：轻量 Markdown 渲染（标题、列表、引用、代码块带语言标签与复制）、流式光标与「思考中」占位、输入栏聚焦描边；宽屏下内容列收敛到 840dp、气泡放宽到 480dp；手动上滑后停止自动跟随并出现「回到底部」。
+- **模型列表刷新**：在编辑弹窗中请求服务商的 `{base}/models`，只读取模型 ID 后用「下拉 + 搜索」选择器点选；API Key 只走请求头，不进入 URL。
+- **插件工具**：`aiTools` 独立于 `capabilities`，默认拒绝；只读工具随插件级开关放行，写工具需单独授权且每次执行前确认，确认卡片可取消并在进程重建后恢复。
+- **数据边界**：API Key 使用 Android Keystore 加密并按档案隔离；Endpoint 强制 HTTPS（debug 才允许本机明文）；错误文案统一脱敏；对话与审计记录可随时清空。
+
+契约见 [AI 插件工具契约](docs/ai-plugin-tools.md)，决策见 [ADR-0011](docs/decisions/0011-ai-tool-isolation.md)、[ADR-0012](docs/decisions/0012-ai-assistant-ux.md)、[ADR-0013](docs/decisions/0013-ai-provider-profiles.md)、[ADR-0014](docs/decisions/0014-ai-streaming.md)、[ADR-0015](docs/decisions/0015-ui-polish-and-wide-layout.md)。
+
 ## 数据与备份
 
 - 内置与 `.lhplugin` 插件共用宿主 `PluginStorage`（每插件独立数据库、集合/记录限额、无 SQL 透传）。
@@ -161,6 +176,8 @@ CI：宿主 `.github/workflows/release.yml` 负责宿主 APK；插件仓库各�
 | [docs/backup-format.md](docs/backup-format.md) | 备份档案格式 v1 |
 | [docs/plugin-index-v1.md](docs/plugin-index-v1.md) | 插件索引、签名与缓存规则 |
 | [docs/privacy.md](docs/privacy.md) | 隐私、数据与能力说明 |
+| [docs/ai-plugin-tools.md](docs/ai-plugin-tools.md) | AI 插件工具契约：manifest 声明、授权、provider 协议与限额 |
+| [docs/plans/0013-ai-harness-plan.md](docs/plans/0013-ai-harness-plan.md) | AI Harness 实施计划与执行记录 |
 | [docs/release-checklist.md](docs/release-checklist.md) | 发布检查表与真机回归矩阵 |
 | [docs/decisions](docs/decisions/README.md) | 架构决策记录（ADR） |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 分支、提交规范与发布流程 |
@@ -176,6 +193,9 @@ CI：宿主 `.github/workflows/release.yml` 负责宿主 APK；插件仓库各�
 - APK provider 与宿主设备服务 provider 当前按调用方包名校验，尚未启用签名级权限与证书固定。
 - 设备服务的通知需要系统通知权限，日历写入需要日历读写权限；用户拒绝后对应调用会返回错误。摄像头依赖设备上的系统相机应用。
 - Debug 包名为 `com.lifehub.app.debug`，Release 为 `com.lifehub.app`，可并存安装。
+- Anthropic 与 Gemini 协议（含流式）尚未在真机上联调；流式输出、停止生成、工具调用与写操作确认已在真机用 OpenAI 兼容服务验证。
+- AI 对话内容只保存在内存中，进程被杀或重装后会清空；待确认的写操作卡片可在进程重建后恢复。
+- AI 助手在 release 构建只接受 HTTPS Endpoint，本机明文端点（如 Ollama）仅 debug 可用。
 
 ## 设计参考与素材授权
 
