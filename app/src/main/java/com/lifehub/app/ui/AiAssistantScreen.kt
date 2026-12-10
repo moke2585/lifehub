@@ -1,6 +1,11 @@
 package com.lifehub.app.ui
 
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -53,6 +58,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -96,6 +103,7 @@ import com.lifehub.app.ui.theme.LifeHubMotion
 import com.lifehub.app.ui.theme.LifeHubSpacing
 import com.lifehub.app.ui.theme.LocalReduceMotion
 import com.lifehub.app.ui.theme.staggeredAppearance
+import java.util.Locale
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -116,6 +124,7 @@ fun AiAssistantScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var draft by rememberSaveable { mutableStateOf("") }
+    val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     // 跟随底部：用户手动上滑后停止自动滚动，避免生成过程中把列表拽回末尾。
@@ -177,6 +186,7 @@ fun AiAssistantScreen(
 
     Scaffold(
         modifier = modifier,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             LifeHubTopBar(
                 title = { AssistantTitle(state) },
@@ -312,6 +322,7 @@ fun AiAssistantScreen(
                     onDraftChange = { draft = it },
                     onSend = send,
                     onStop = viewModel::stop,
+                    snackbarHostState = snackbarHostState,
                 )
             }
         }
@@ -355,9 +366,25 @@ private fun ComposerBar(
     onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
+    snackbarHostState: SnackbarHostState,
 ) {
     val reduceMotion = LocalReduceMotion.current
     var focused by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val voicePrompt = stringResource(R.string.ai_voice_prompt)
+    val voiceUnavailable = stringResource(R.string.ai_voice_unavailable)
+    // 系统语音识别：宿主不申请录音权限，音频由系统识别应用处理，这里只接收转写文本。
+    val speechLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        val spoken = result.data
+            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            ?.firstOrNull()
+            ?.trim()
+            .orEmpty()
+        if (spoken.isNotEmpty()) onDraftChange(appendVoiceText(draft, spoken))
+    }
     // 聚焦时描一圈主色边，输入框与气泡的层次更清楚。
     val borderColor by animateColorAsState(
         targetValue = if (focused) {
@@ -398,6 +425,33 @@ private fun ComposerBar(
                 ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { onSend() }),
+                trailingIcon = {
+                    IconButton(
+                        onClick = {
+                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                putExtra(
+                                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                                )
+                                putExtra(
+                                    RecognizerIntent.EXTRA_LANGUAGE,
+                                    Locale.getDefault().toLanguageTag(),
+                                )
+                                putExtra(RecognizerIntent.EXTRA_PROMPT, voicePrompt)
+                            }
+                            runCatching { speechLauncher.launch(intent) }.onFailure {
+                                scope.launch { snackbarHostState.showSnackbar(voiceUnavailable) }
+                            }
+                        },
+                        enabled = !busy,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_mic),
+                            contentDescription = stringResource(R.string.ai_voice_input),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
             )
             Spacer(modifier = Modifier.width(LifeHubSpacing.xs))
             FilledIconButton(
@@ -435,6 +489,13 @@ private fun ComposerBar(
             }
         }
     }
+}
+
+/** 语音转写结果接到草稿后面：草稿为空时直接替换，否则按空白分隔，避免把两句话粘在一起。 */
+private fun appendVoiceText(draft: String, spoken: String): String = when {
+    draft.isBlank() -> spoken
+    draft.endsWith(" ") || spoken.startsWith(" ") -> draft + spoken
+    else -> "$draft $spoken"
 }
 
 /** 用户上滑后出现的「回到底部」按钮；单独成函数以避开 ColumnScope 的 AnimatedVisibility 重载。 */

@@ -311,6 +311,9 @@
     <string name="ai_code">代码</string>
     <string name="ai_scroll_to_bottom">回到底部</string>
     <string name="ai_input_hint">问问 Hubby…</string>
+    <string name="ai_voice_input">语音输入</string>
+    <string name="ai_voice_prompt">请说出要发送的内容</string>
+    <string name="ai_voice_unavailable">当前设备没有可用的语音识别</string>
     <string name="ai_banner_disabled">AI 助手尚未开启，可在设置中启用。</string>
     <string name="ai_banner_unconfigured">尚未配置模型 Endpoint 与 API Key。</string>
     <string name="ai_empty_title">有什么可以帮你？</string>
