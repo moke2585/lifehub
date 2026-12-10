@@ -1,10 +1,10 @@
-# 发布检查表 v1.3.0
+# 发布检查表 v1.4.0
 
 ## 1. 版本与兼容性
 
 | 项 | 值 |
 |---|---|
-| 应用版本 | `1.3.0`（versionCode 9） |
+| 应用版本 | `1.4.0`（versionCode 10） |
 | 最低 Android | API 26 |
 | 目标 Android | API 36 |
 | ABI | `arm64-v8a` |
@@ -43,6 +43,16 @@
 - [x] `apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk` 通过。
 - [x] 记录 APK SHA-256：`631C39110C0F7C79955C11C4EDBD3F88F42510143993917188AB5B2688F0A481`。
 - [x] 1.1.0 权限确认：`INTERNET`、`REQUEST_INSTALL_PACKAGES` 与 AndroidX 动态接收器权限；无 `debuggable` 标记。
+
+1.4.0 发布构建（2026-12-10，AI 供应商档案/多协议/流式输出与界面打磨）：
+
+- [x] `:dev-harness:validatePlugins` 通过：`packages=5 ok=5 errors=0 warnings=0`。
+- [x] `:app:checkReleasePrerequisites` 通过：`version 1.4.0 (10), plugins=4`。
+- [x] `:app:testDebugUnitTest`、`:ai-harness:test`（23 项）与 `:app:lintDebug` 通过。
+- [x] 宿主 Release 工作流通过（标签 `v1.4.0`）：插件校验与测试 → keystore → 签名 APK → `apksigner verify` → 上传产物；Android CI（main）同时通过。
+- [x] 真机 Samsung SM-X610（Android 16）验证：档案切换与模型刷新（硅基流动 91 个模型）、流式输出与停止生成、读写工具闭环、对话页宽屏收敛与回到底部、首页等高卡片、市场/设置/搜索宽度收敛、外观主题预览卡；深浅色均走查。
+- [ ] 记录签名 APK 字节数、证书 SHA-256 与 APK SHA-256（从工作流产物 `build-info.txt` 与验签日志补录）。
+- [ ] GitHub Release v1.4.0 发布（手动创建并上传 `app-release.apk`、`app-release.sha256`、`build-info.txt`）。
 
 1.3.0 发布构建（2026-12-07，插件静态发现、双轨页面与图表修复）：
 
