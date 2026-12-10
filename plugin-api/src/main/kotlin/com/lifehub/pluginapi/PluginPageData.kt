@@ -68,6 +68,76 @@ data class PluginGeoMapData(
     val regions: List<PluginGeoRegion> = emptyList(),
 )
 
+/** 月历标记的色调；宿主映射到主题角色，插件不能自定义颜色。 */
+@Serializable
+enum class PluginCalendarTone {
+    PRIMARY,
+    SECONDARY,
+    TERTIARY,
+    ERROR,
+    NEUTRAL,
+}
+
+/** 月历标记的绘制样式。 */
+@Serializable
+enum class PluginCalendarMarkStyle {
+    /** 实心色块，用于已发生的事实。 */
+    SOLID,
+
+    /** 实线描边。 */
+    OUTLINED,
+
+    /** 虚线描边，用于预测或待确认的区间。 */
+    DASHED,
+
+    /** 日期下方的小圆点。 */
+    DOT,
+}
+
+/**
+ * 月历上的一条标记。连续日期用 [rangeStart] / [rangeEnd] 声明起止，
+ * 宿主据此把相邻格子连成一条色带并在两端收口。
+ */
+@Serializable
+data class PluginCalendarMark(
+    val tone: PluginCalendarTone = PluginCalendarTone.PRIMARY,
+    val style: PluginCalendarMarkStyle = PluginCalendarMarkStyle.SOLID,
+    val label: String = "",
+    val rangeStart: Boolean = false,
+    val rangeEnd: Boolean = false,
+)
+
+@Serializable
+data class PluginCalendarDay(
+    /** ISO 日期，例如 2026-12-01。 */
+    val date: String,
+    /** 当月第几天（1..31）。 */
+    val day: Int,
+    /** 是否属于当前月；相邻月份的补位格为 false。 */
+    val inMonth: Boolean = true,
+    val today: Boolean = false,
+    val marks: List<PluginCalendarMark> = emptyList(),
+    /** 无障碍描述，例如「12月1日，经期第 1 天」。 */
+    val label: String = "",
+)
+
+@Serializable
+data class PluginCalendarLegend(
+    val label: String,
+    val tone: PluginCalendarTone = PluginCalendarTone.PRIMARY,
+    val style: PluginCalendarMarkStyle = PluginCalendarMarkStyle.SOLID,
+)
+
+@Serializable
+data class PluginCalendarData(
+    /** 当前显示的月份，格式 yyyy-MM。 */
+    val month: String,
+    val weekdays: List<String> = listOf("一", "二", "三", "四", "五", "六", "日"),
+    /** 当月网格，含相邻月份补位，共 28–42 项。 */
+    val days: List<PluginCalendarDay> = emptyList(),
+    val legend: List<PluginCalendarLegend> = emptyList(),
+)
+
 @Serializable
 data class PluginDataItem(
     val id: String,
@@ -152,6 +222,10 @@ data class PluginDataResult(
     val isError: Boolean = false,
     /** geoMap 节点使用的地理数据；与 metrics 可共用同一数据源。 */
     val geo: PluginGeoMapData? = null,
+    /** calendar 节点使用的月历数据；与 metrics 可共用同一数据源。 */
+    val calendar: PluginCalendarData? = null,
+    /** actionButton 节点使用的主行动；为 null 时宿主按 fallbackLabel 决定是否渲染。 */
+    val primaryAction: PluginDataAction? = null,
 )
 
 @Serializable
@@ -196,4 +270,7 @@ object PluginDataLimits {
     const val MAX_TEXT_LENGTH: Int = 500
     const val MAX_GEO_REGIONS: Int = 500
     const val MAX_GEO_POINTS: Int = 40000
+    const val MAX_CALENDAR_DAYS: Int = 42
+    const val MAX_CALENDAR_MARKS_PER_DAY: Int = 2
+    const val MAX_CALENDAR_LEGEND: Int = 4
 }

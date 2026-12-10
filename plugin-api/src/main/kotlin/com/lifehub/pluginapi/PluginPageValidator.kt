@@ -607,6 +607,31 @@ object PluginPageValidator {
                         node.action?.let { validateAction(it) }
                     }
 
+                    is PluginNode.Calendar -> {
+                        if (!dataSourcePattern.matches(node.sourceId)) {
+                            report(
+                                PluginIssueCode.INVALID_DATA_SOURCE,
+                                "月历数据源 id 不合法：${node.sourceId}",
+                            )
+                        }
+                        checkText(node.title, "月历标题", PluginSchemaLimits.MAX_PAGE_TITLE_LENGTH)
+                        node.dayAction?.let { validateAction(it) }
+                    }
+
+                    is PluginNode.ActionButton -> {
+                        if (!dataSourcePattern.matches(node.sourceId)) {
+                            report(
+                                PluginIssueCode.INVALID_DATA_SOURCE,
+                                "行动按钮数据源 id 不合法：${node.sourceId}",
+                            )
+                        }
+                        checkText(
+                            node.fallbackLabel,
+                            "行动按钮兜底文案",
+                            PluginSchemaLimits.MAX_BUTTON_LABEL_LENGTH,
+                        )
+                    }
+
                     is PluginNode.Rating -> {
                         if (!inputIdPattern.matches(node.id)) {
                             report(PluginIssueCode.INVALID_INPUT, "评分控件 id 不合法：${node.id}")

@@ -103,6 +103,8 @@ CI 会在 `:dev-harness:validatePlugins` 之前执行该命令；生成结果与
 | `progress` | `label?`、`value`(0–1)、`valueLabel?`、`tone?` | 静态进度条 |
 | `tabs` | `id`、`options[]`(2–6)、`defaultValue?`、`action?` | M3 标签页；选中值写入 `id` |
 
+`calendar` 与 `actionButton` 是 v1 原生节点（见 [plugin-schema-v1.md](plugin-schema-v1.md)），v1 与 v2 文档都可使用；`generate_v1_pages.py` 会把它们原样投影到 v1 页面，无需 `x-v1` 覆盖。
+
 ### 已有节点的 v2 扩展
 
 | 节点 | 新字段 | 说明 |

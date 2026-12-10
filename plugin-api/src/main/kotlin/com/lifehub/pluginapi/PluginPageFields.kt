@@ -115,6 +115,8 @@ object PluginPageFields {
                     is PluginNode.GeoMap -> addSource(node.sourceId)
                     is PluginNode.PeriodNav -> addSource(node.sourceId)
                     is PluginNode.IconGrid -> addSource(node.sourceId)
+                    is PluginNode.Calendar -> addSource(node.sourceId)
+                    is PluginNode.ActionButton -> addSource(node.sourceId)
                     is PluginNode.Section -> visit(node.children)
                     is PluginNode.Row -> visit(node.children)
                     is PluginNode.When -> visit(node.children)
@@ -244,6 +246,7 @@ fun PluginPageDocument.collectActionRefs(): Set<String> = buildSet {
                 }
                 is PluginNode.IconGrid -> add(node.manageAction)
                 is PluginNode.GeoMap -> add(node.action)
+                is PluginNode.Calendar -> add(node.dayAction)
                 is PluginNode.Switch -> add(node.action)
                 is PluginNode.Slider -> add(node.action)
                 is PluginNode.Banner -> add(node.action)

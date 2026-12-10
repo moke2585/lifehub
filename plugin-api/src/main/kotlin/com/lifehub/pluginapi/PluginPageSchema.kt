@@ -278,6 +278,31 @@ sealed class PluginNode {
         val action: PluginAction? = null,
     ) : PluginNode()
 
+    /** 数据源驱动的月历网格；点选日期时可携带 date 参数触发动作。 */
+    @Serializable
+    @SerialName("calendar")
+    data class Calendar(
+        val sourceId: String,
+        val title: String = "",
+        /** 点选日期时触发的动作；宿主附带 ISO 日期参数 date。 */
+        val dayAction: PluginAction? = null,
+        /** 是否显示星期表头。 */
+        val showWeekdays: Boolean = true,
+    ) : PluginNode()
+
+    /**
+     * 数据源驱动的主行动按钮：文案与动作取自数据源返回的 primaryAction，
+     * 适合「经期来了 / 经期结束了」这类随状态变化的主按钮。
+     */
+    @Serializable
+    @SerialName("actionButton")
+    data class ActionButton(
+        val sourceId: String,
+        /** 数据源未提供主行动时的兜底文案；为空时不渲染。 */
+        val fallbackLabel: String = "",
+        val emphasis: PluginButtonEmphasis = PluginButtonEmphasis.PRIMARY,
+    ) : PluginNode()
+
     @Serializable
     @SerialName("empty")
     data class Empty(
@@ -427,7 +452,7 @@ object PluginNodeTypes {
         "title", "text", "button", "section", "list", "recordList", "metrics",
         "dateStrip", "dateWheel", "emojiPicker", "chips", "segmented", "datePicker",
         "iconGrid", "selector", "row", "rating", "periodNav", "barChart", "donutChart",
-        "input", "geoMap", "empty", "loading",
+        "input", "geoMap", "calendar", "actionButton", "empty", "loading",
     )
 
     /** 只有 schemaVersion 2 才允许的节点类型。 */

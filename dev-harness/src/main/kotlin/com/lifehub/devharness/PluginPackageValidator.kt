@@ -448,6 +448,13 @@ class PluginPackageValidator(
                     node.action?.let { collectAction(it, hostActions) }
                 }
 
+                is PluginNode.Calendar -> {
+                    dataSources += node.sourceId
+                    node.dayAction?.let { collectAction(it, hostActions) }
+                }
+
+                is PluginNode.ActionButton -> dataSources += node.sourceId
+
                 else -> Unit
             }
         }

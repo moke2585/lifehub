@@ -47,6 +47,8 @@
 | `barChart` | `sourceId`、`title?`、`action?` | 数据源返回的柱状图；点选柱子后可通过“查看明细”触发 action，宿主附带 `barLabel`/`barValue`/`barIndex` 参数 |
 | `donutChart` | `sourceId`、`title?` | 数据源返回的分类环图，中心显示总额，右侧显示分类金额与占比 |
 | `geoMap` | `sourceId`、`height?`(240–720)、`zoomable?`、`action?` | 数据源返回的行政区划地图；区域可点亮、可点选，点选时宿主把区域参数附加给 `action`；`zoomable` 为 `true` 时支持双指缩放、拖动与地图下方的倍率滑块 |
+| `calendar` | `sourceId`、`title?`、`dayAction?`、`showWeekdays?`(默认 true) | 数据源驱动的月历网格；`dayAction` 在点选日期时触发，宿主附带 ISO 日期参数 `date` |
+| `actionButton` | `sourceId`、`fallbackLabel?`、`emphasis?` | 数据源驱动的主行动按钮：文案与动作取自数据源返回的 `primaryAction`，适合随状态变化的主按钮；`primaryAction` 为空时按 `fallbackLabel` 渲染禁用按钮，为空则不渲染 |
 | `dateStrip` | `id`、`days`(1–60)、`label?`、`action?`、`defaultToday?` | 横向滑动日期选择；选中值写入 `id` 并触发 action |
 | `dateWheel` | `id`、`label?`、`allowEmpty?`、`emptyLabel?` | 年/月/日滚轮日期选择；选中值以 ISO 日期写入 `id`，空值表示未设置 |
 | `emojiPicker` | `id`、`label?`、`options[]`(1–40)、`defaultValue?`、`collapsedCount?` | Emoji 图标选择；选项换行排列，选中值写入 `id`；`collapsedCount` 大于 0 时默认只展示前 N 个并提供“更多 / 收起” |
@@ -110,6 +112,9 @@
 - `barChart` 可选 `action`：用户点选柱子后可点击“查看明细”，宿主以 `barLabel`、`barValue`、`barIndex` 作为附加参数触发动作；未提供时只展示金额。
 - `metrics`、`barChart`、`donutChart`、`recordList`、`geoMap`、`periodNav` 与 `iconGrid` 可以使用同一个 `sourceId`，宿主只加载一次；第一个指标作为摘要卡的大号结余，其余显示为支出/收入两列并带比例条。
 - `iconGrid` 的数据源使用条目的 `title` 作为分类名、`leadingText` 作为图标，按返回顺序排列为 `columns` 列网格；点击普通单元格把值写入本地输入，不重新请求数据；条目带 `clickAction` 时改为执行该动作，可用于放置“自定义/新建”入口；`maxItems` 大于 0 时截断展示。种类超过 `collapsedRows` 行时默认折叠，网格下方出现带下三角的“展开”按钮，展开后变为“收起”；当前选中项位于折叠区外时自动展开。`manageAction` 渲染为网格下方的管理按钮。
+- `calendar` 的数据源在 `PluginDataResult.calendar` 返回 `PluginCalendarData`：`month`（`yyyy-MM`）、`weekdays`（7 项）、`days`（28–42 项，含相邻月份补位）与 `legend`。每个 `PluginCalendarDay` 含 `date`、`day`、`inMonth`、`today`、`marks`（最多 2 条）与无障碍 `label`；`PluginCalendarMark` 用 `tone`（`primary`/`secondary`/`tertiary`/`error`/`neutral`，宿主映射到主题角色，插件不能自定义颜色）与 `style`（`solid`/`outlined`/`dashed`/`dot`）描述样式，`rangeStart`/`rangeEnd` 声明连续区间的起止，宿主据此把相邻格子连成色带并在两端收口，行首行尾自动收口。点选日期时宿主附带 `date` 参数触发 `dayAction`。
+- `actionButton` 的数据源在 `PluginDataResult.primaryAction` 返回 `PluginDataAction`（文案 + 动作 + 强调级别）；为 `null` 时宿主按节点的 `fallbackLabel` 决定是否渲染禁用按钮。
+- `calendar`、`actionButton` 与 `metrics`、`recordList`、`periodNav` 可以共用同一个 `sourceId`，宿主只加载一次。
 
 ## 地图数据
 
@@ -143,6 +148,9 @@
 | 环图分类 | 8 |
 | 地图区域 | 500 |
 | 地图坐标点 | 40000 |
+| 月历日期 | 42 |
+| 月历单日标记 | 2 |
+| 月历图例 | 4 |
 | 日期选择天数 | 60 |
 | 输入框 | 50 |
 | 动作参数 | 20 |

@@ -547,6 +547,83 @@ class PluginPageSchemaTest {
         assertEquals(mapOf("returnTo" to "list", "id" to "42"), filtered)
     }
 
+    @Test
+    fun parsesCalendarAndActionButtonNodes() {
+        val json = pageJson(
+            nodes = """
+                [
+                  {"type":"calendar","sourceId":"lunasprout_calendar","title":"月历",
+                   "dayAction":{"type":"host","actionId":"com.example.select_day"}},
+                  {"type":"actionButton","sourceId":"lunasprout_status","fallbackLabel":"经期来了"}
+                ]
+            """.trimIndent(),
+        )
+
+        val document = PluginPageParser.parse(json).getOrThrow()
+        val issues = PluginPageValidator.validate(
+            document = document,
+            expectedPageId = "home",
+            availablePageIds = setOf("home", "about"),
+        )
+
+        assertTrue(issues.toString(), issues.isEmpty())
+        assertEquals(listOf("lunasprout_calendar", "lunasprout_status"), document.dataSourceIds())
+        assertTrue(document.collectActionRefs().contains("host:com.example.select_day"))
+        val calendar = document.nodes[0] as PluginNode.Calendar
+        assertEquals("月历", calendar.title)
+        assertTrue(calendar.showWeekdays)
+        val actionButton = document.nodes[1] as PluginNode.ActionButton
+        assertEquals("经期来了", actionButton.fallbackLabel)
+    }
+
+    @Test
+    fun rejectsInvalidCalendarDataSource() {
+        val issues = validate(
+            pageJson(nodes = """[{"type":"calendar","sourceId":"Bad Source"}]"""),
+        )
+
+        assertTrue(issues.any { it.code == PluginIssueCode.INVALID_DATA_SOURCE })
+    }
+
+    @Test
+    fun rejectsInvalidActionButtonDataSource() {
+        val issues = validate(
+            pageJson(nodes = """[{"type":"actionButton","sourceId":"Bad Source"}]"""),
+        )
+
+        assertTrue(issues.any { it.code == PluginIssueCode.INVALID_DATA_SOURCE })
+    }
+
+    @Test
+    fun calendarAndActionButtonStayInPageContract() {
+        val v1 = PluginPageParser.parse(
+            pageJson(
+                nodes = """
+                    [
+                      {"type":"calendar","sourceId":"lunasprout_calendar",
+                       "dayAction":{"type":"navigate","pageId":"about"}},
+                      {"type":"actionButton","sourceId":"lunasprout_status"}
+                    ]
+                """.trimIndent(),
+            ),
+        ).getOrThrow()
+        val v2 = PluginPageParser.parse(
+            pageJson(
+                schemaVersion = 2,
+                nodes = """
+                    [{"type":"pane","primary":[
+                       {"type":"calendar","sourceId":"lunasprout_calendar",
+                        "dayAction":{"type":"navigate","pageId":"about"}}
+                     ],"secondary":[
+                       {"type":"actionButton","sourceId":"lunasprout_status"}
+                     ]}]
+                """.trimIndent(),
+            ),
+        ).getOrThrow()
+
+        assertEquals(PluginPageContract.of(v1), PluginPageContract.of(v2))
+    }
+
     private fun validate(
         json: String,
         expectedPageId: String = "home",
