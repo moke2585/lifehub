@@ -11,6 +11,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.AnchoredDraggableState
@@ -108,6 +109,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
@@ -118,6 +120,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -176,6 +179,12 @@ import com.lifehub.pluginapi.PluginActionRequest
 import com.lifehub.pluginapi.PluginActionResult
 import com.lifehub.pluginapi.PluginBannerTone
 import com.lifehub.pluginapi.PluginButtonEmphasis
+import com.lifehub.pluginapi.PluginCalendarData
+import com.lifehub.pluginapi.PluginCalendarDay
+import com.lifehub.pluginapi.PluginCalendarLegend
+import com.lifehub.pluginapi.PluginCalendarMark
+import com.lifehub.pluginapi.PluginCalendarMarkStyle
+import com.lifehub.pluginapi.PluginCalendarTone
 import com.lifehub.pluginapi.PluginConfirmDialog
 import com.lifehub.pluginapi.PluginDataItem
 import com.lifehub.pluginapi.PluginDataLimits
@@ -758,6 +767,18 @@ private fun RenderNode(
             node = node,
             data = pageData[node.sourceId],
             onRegionTrigger = onRegionTrigger,
+        )
+
+        is PluginNode.Calendar -> PluginCalendarView(
+            node = node,
+            data = pageData[node.sourceId],
+            onDayTrigger = { action, date -> onRegionTrigger(action, mapOf("date" to date)) },
+        )
+
+        is PluginNode.ActionButton -> PluginActionButtonView(
+            node = node,
+            data = pageData[node.sourceId],
+            onTrigger = onTrigger,
         )
 
         is PluginNode.Input -> PluginInputField(
@@ -1753,6 +1774,310 @@ private fun PluginPeriodNav(
             }
         }
     }
+}
+
+/** 数据源驱动的主行动按钮：文案与动作取自 primaryAction，随状态变化。 */
+@Composable
+private fun PluginActionButtonView(
+    node: PluginNode.ActionButton,
+    data: PluginDataResult?,
+    onTrigger: (PluginAction) -> Unit,
+) {
+    val primary = data?.primaryAction
+    val label = primary?.label?.takeIf { it.isNotBlank() }
+        ?: node.fallbackLabel.takeIf { it.isNotBlank() }
+        ?: return
+    val enabled = primary != null
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressScale = rememberPressScale(interactionSource, enabled)
+    val buttonModifier = if (LocalPluginWideLayout.current) {
+        Modifier.widthIn(min = 200.dp, max = 360.dp)
+    } else {
+        Modifier.fillMaxWidth()
+    }.graphicsLayer {
+        scaleX = pressScale
+        scaleY = pressScale
+    }
+    val onClick = {
+        val action = primary?.action
+        if (action != null) onTrigger(action)
+    }
+    if ((primary?.emphasis ?: node.emphasis) == PluginButtonEmphasis.SECONDARY) {
+        FilledTonalButton(
+            onClick = onClick,
+            modifier = buttonModifier,
+            enabled = enabled,
+            interactionSource = interactionSource,
+        ) {
+            Text(label)
+        }
+    } else {
+        Button(
+            onClick = onClick,
+            modifier = buttonModifier,
+            enabled = enabled,
+            interactionSource = interactionSource,
+        ) {
+            Text(label)
+        }
+    }
+}
+
+/** 数据源驱动的月历网格：星期表头、色带标记、今天描边与图例。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PluginCalendarView(
+    node: PluginNode.Calendar,
+    data: PluginDataResult?,
+    onDayTrigger: (PluginAction, String) -> Unit,
+) {
+    val calendar = data?.calendar
+    PluginCard {
+        Column(
+            modifier = Modifier.padding(LifeHubSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm),
+        ) {
+            if (node.title.isNotBlank()) {
+                Text(text = node.title, style = MaterialTheme.typography.titleMedium)
+            }
+            if (calendar == null || calendar.days.isEmpty()) {
+                Text(
+                    text = data?.emptyMessage?.takeIf { it.isNotBlank() }
+                        ?: stringResource(R.string.renderer_calendar_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                return@Column
+            }
+            if (node.showWeekdays && calendar.weekdays.size == 7) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    calendar.weekdays.forEach { label ->
+                        Text(
+                            text = label,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+            calendar.days.chunked(7).forEach { week ->
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    week.forEachIndexed { index, day ->
+                        CalendarDayCell(
+                            day = day,
+                            rowStart = index == 0,
+                            rowEnd = index == 6,
+                            onClick = node.dayAction?.let { action ->
+                                { onDayTrigger(action, day.date) }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    repeat(7 - week.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+            if (calendar.legend.isNotEmpty()) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
+                ) {
+                    calendar.legend.forEach { entry -> CalendarLegendItem(entry = entry) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalendarDayCell(
+    day: PluginCalendarDay,
+    rowStart: Boolean,
+    rowEnd: Boolean,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val band = day.marks.firstOrNull { it.style != PluginCalendarMarkStyle.DOT }
+    val dots = day.marks.filter { it.style == PluginCalendarMarkStyle.DOT }
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .height(46.dp)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = LocalIndication.current,
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .semantics {
+                if (day.label.isNotBlank()) contentDescription = day.label
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (band != null) {
+            CalendarBand(
+                mark = band,
+                roundStart = band.rangeStart || rowStart,
+                roundEnd = band.rangeEnd || rowEnd,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+        Text(
+            text = day.day.toString(),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (day.today) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (day.inMonth) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+            },
+        )
+        if (day.today) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape),
+            )
+        }
+        if (dots.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                dots.forEach { dot ->
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(dot.tone.accentColor()),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 单条标记的底纹：实心、实线、虚线三种色带，按起止决定两端圆角。 */
+@Composable
+private fun CalendarBand(
+    mark: PluginCalendarMark,
+    roundStart: Boolean,
+    roundEnd: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val radius = 12.dp
+    val shape = RoundedCornerShape(
+        topStart = if (roundStart) radius else 0.dp,
+        bottomStart = if (roundStart) radius else 0.dp,
+        topEnd = if (roundEnd) radius else 0.dp,
+        bottomEnd = if (roundEnd) radius else 0.dp,
+    )
+    when (mark.style) {
+        PluginCalendarMarkStyle.SOLID -> Box(
+            modifier = modifier.background(mark.tone.containerColor(), shape),
+        )
+
+        PluginCalendarMarkStyle.OUTLINED -> Box(
+            modifier = modifier.border(1.5.dp, mark.tone.accentColor(), shape),
+        )
+
+        PluginCalendarMarkStyle.DASHED -> {
+            val accent = mark.tone.accentColor()
+            Box(
+                modifier = modifier.drawBehind {
+                    val radiusPx = radius.toPx()
+                    val path = Path().apply {
+                        addRoundRect(
+                            RoundRect(
+                                rect = Rect(Offset.Zero, size),
+                                topLeft = CornerRadius(if (roundStart) radiusPx else 0f),
+                                topRight = CornerRadius(if (roundEnd) radiusPx else 0f),
+                                bottomRight = CornerRadius(if (roundEnd) radiusPx else 0f),
+                                bottomLeft = CornerRadius(if (roundStart) radiusPx else 0f),
+                            ),
+                        )
+                    }
+                    drawPath(
+                        path = path,
+                        color = accent,
+                        style = Stroke(
+                            width = 1.5.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(
+                                floatArrayOf(6.dp.toPx(), 4.dp.toPx()),
+                            ),
+                        ),
+                    )
+                },
+            )
+        }
+
+        PluginCalendarMarkStyle.DOT -> Unit
+    }
+}
+
+@Composable
+private fun CalendarLegendItem(entry: PluginCalendarLegend) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (entry.style == PluginCalendarMarkStyle.DOT) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(entry.tone.accentColor()),
+            )
+        } else {
+            Box(modifier = Modifier.size(width = 18.dp, height = 14.dp)) {
+                CalendarBand(
+                    mark = PluginCalendarMark(
+                        tone = entry.tone,
+                        style = entry.style,
+                        rangeStart = true,
+                        rangeEnd = true,
+                    ),
+                    roundStart = true,
+                    roundEnd = true,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+        }
+        Text(
+            text = entry.label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun PluginCalendarTone.accentColor(): Color = when (this) {
+    PluginCalendarTone.PRIMARY -> MaterialTheme.colorScheme.primary
+    PluginCalendarTone.SECONDARY -> MaterialTheme.colorScheme.secondary
+    PluginCalendarTone.TERTIARY -> MaterialTheme.colorScheme.tertiary
+    PluginCalendarTone.ERROR -> MaterialTheme.colorScheme.error
+    PluginCalendarTone.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+
+@Composable
+private fun PluginCalendarTone.containerColor(): Color = when (this) {
+    PluginCalendarTone.PRIMARY -> MaterialTheme.colorScheme.primaryContainer
+    PluginCalendarTone.SECONDARY -> MaterialTheme.colorScheme.secondaryContainer
+    PluginCalendarTone.TERTIARY -> MaterialTheme.colorScheme.tertiaryContainer
+    PluginCalendarTone.ERROR -> MaterialTheme.colorScheme.errorContainer
+    PluginCalendarTone.NEUTRAL -> MaterialTheme.colorScheme.surfaceContainerHighest
 }
 
 @Composable
@@ -3916,7 +4241,11 @@ private fun PluginCardListView(
 
 private const val PluginCardColumnsMax = 4
 
+/** 卡片宽度低于该值时按窄卡片排布：徽标独占一行，标题与副标题放宽到至少两行。 */
+private val PluginCardCompactWidth = 240.dp
+
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun PluginCardItem(
     item: PluginDataItem,
     onTrigger: (PluginAction) -> Unit,
@@ -3936,99 +4265,128 @@ private fun PluginCardItem(
             Modifier
         },
     ) {
-        Column(
-            modifier = Modifier.padding(LifeHubSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (item.leadingText.isNotBlank()) {
-                    Text(
-                        text = item.leadingText,
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                    Spacer(Modifier.width(LifeHubSpacing.sm))
-                }
-                Text(
-                    text = item.title,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = item.titleMaxLines,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (item.badge.isNotBlank()) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    ) {
+        BoxWithConstraints {
+            // 多列网格里的窄卡片放不下「图标 + 标题 + 徽标」，徽标改独占一行，并放宽标题与副标题行数。
+            val compact = maxWidth < PluginCardCompactWidth
+            Column(
+                modifier = Modifier.padding(LifeHubSpacing.lg),
+                verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (item.leadingText.isNotBlank()) {
                         Text(
-                            text = item.badge,
-                            modifier = Modifier
-                                .padding(
-                                    horizontal = LifeHubSpacing.sm,
-                                    vertical = 2.dp,
-                                )
-                                .clearAndSetSemantics {
-                                    contentDescription = "状态：${item.badge}"
-                                },
-                            style = MaterialTheme.typography.labelSmall,
+                            text = item.leadingText,
+                            style = MaterialTheme.typography.titleLarge,
                         )
+                        Spacer(Modifier.width(LifeHubSpacing.sm))
+                    }
+                    Text(
+                        text = item.title,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = if (compact) {
+                            item.titleMaxLines.coerceAtLeast(2)
+                        } else {
+                            item.titleMaxLines
+                        },
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!compact && item.badge.isNotBlank()) {
+                        PluginCardBadge(item.badge)
                     }
                 }
-            }
-            if (item.subtitle.isNotBlank()) {
-                Text(
-                    text = item.subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = item.subtitleMaxLines,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (item.footer.isNotBlank()) {
-                Text(
-                    text = item.footer,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            item.progress?.let { progress ->
-                val progressText = item.progressLabel.ifBlank {
-                    "已用 ${(progress * 100).roundToInt()}%"
+                if (compact && item.badge.isNotBlank()) {
+                    PluginCardBadge(item.badge)
                 }
-                LinearProgressIndicator(
-                    progress = { progress.coerceIn(0f, 1f) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics {
-                            contentDescription = "${item.title} $progressText"
-                        },
-                )
-                if (item.progressLabel.isNotBlank()) {
+                if (item.subtitle.isNotBlank()) {
                     Text(
-                        text = item.progressLabel,
+                        text = item.subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = if (compact) {
+                            item.subtitleMaxLines.coerceAtLeast(2)
+                        } else {
+                            item.subtitleMaxLines
+                        },
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (item.footer.isNotBlank()) {
+                    Text(
+                        text = item.footer,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-            }
-            if (item.trailing.isNotBlank()) {
-                Text(
-                    text = item.trailing,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = item.tone.metricColor(),
-                )
-            }
-            if (item.actions.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm)) {
-                    item.actions.take(PluginDataLimits.MAX_ACTIONS_PER_ITEM).forEach { action ->
-                        TextButton(onClick = { onTrigger(action.action) }) {
-                            Text(action.label)
+                item.progress?.let { progress ->
+                    val progressText = item.progressLabel.ifBlank {
+                        "已用 ${(progress * 100).roundToInt()}%"
+                    }
+                    LinearProgressIndicator(
+                        progress = { progress.coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics {
+                                contentDescription = "${item.title} $progressText"
+                            },
+                    )
+                    if (item.progressLabel.isNotBlank()) {
+                        Text(
+                            text = item.progressLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (item.trailing.isNotBlank()) {
+                    Text(
+                        text = item.trailing,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = item.tone.metricColor(),
+                    )
+                }
+                if (item.actions.isNotEmpty()) {
+                    // 窄卡片里按钮换行排布，避免标签被挤成一字一行的竖排文字。
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
+                    ) {
+                        item.actions.take(PluginDataLimits.MAX_ACTIONS_PER_ITEM).forEach { action ->
+                            TextButton(onClick = { onTrigger(action.action) }) {
+                                Text(
+                                    text = action.label,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/** 卡片状态徽标：宽卡片贴在标题右侧，窄卡片独占一行。 */
+@Composable
+private fun PluginCardBadge(badge: String) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+        Text(
+            text = badge,
+            modifier = Modifier
+                .padding(
+                    horizontal = LifeHubSpacing.sm,
+                    vertical = 2.dp,
+                )
+                .clearAndSetSemantics {
+                    contentDescription = "状态：$badge"
+                },
+            style = MaterialTheme.typography.labelSmall,
+        )
     }
 }
 

@@ -186,6 +186,37 @@ class PluginDataDispatcher(
                 "地图坐标点数量 $pointCount 超过上限 ${PluginDataLimits.MAX_GEO_POINTS}"
             }
         }
+        result.calendar?.let { calendar ->
+            require(calendar.month.isNotBlank()) { "月历缺少月份" }
+            require(calendar.weekdays.size == 7) { "月历星期表头必须是 7 项" }
+            require(calendar.days.size <= PluginDataLimits.MAX_CALENDAR_DAYS) {
+                "月历日期数量超过上限 ${PluginDataLimits.MAX_CALENDAR_DAYS}"
+            }
+            require(calendar.legend.size <= PluginDataLimits.MAX_CALENDAR_LEGEND) {
+                "月历图例数量超过上限 ${PluginDataLimits.MAX_CALENDAR_LEGEND}"
+            }
+            calendar.days.forEach { day ->
+                require(day.date.isNotBlank()) { "月历日期缺少 date" }
+                require(day.day in 1..31) { "月历日期必须在 1..31" }
+                require(day.label.length <= PluginDataLimits.MAX_TEXT_LENGTH) { "月历日期描述过长" }
+                require(day.marks.size <= PluginDataLimits.MAX_CALENDAR_MARKS_PER_DAY) {
+                    "月历单日标记数量超过上限 ${PluginDataLimits.MAX_CALENDAR_MARKS_PER_DAY}"
+                }
+                day.marks.forEach { mark ->
+                    require(mark.label.length <= PluginDataLimits.MAX_TEXT_LENGTH) {
+                        "月历标记描述过长"
+                    }
+                }
+            }
+            calendar.legend.forEach { entry ->
+                require(entry.label.isNotBlank()) { "月历图例缺少文案" }
+                require(entry.label.length <= PluginDataLimits.MAX_TEXT_LENGTH) { "月历图例文案过长" }
+            }
+        }
+        result.primaryAction?.let { action ->
+            require(action.label.isNotBlank()) { "主行动缺少文案" }
+            require(action.label.length <= 80) { "主行动文案过长" }
+        }
         return result
     }
 

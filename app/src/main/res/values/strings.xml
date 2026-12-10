@@ -241,6 +241,7 @@
     <string name="renderer_prev_period">上一周期</string>
     <string name="renderer_next_period">下一周期</string>
     <string name="renderer_period_fallback">当前范围</string>
+    <string name="renderer_calendar_empty">暂无月历数据</string>
     <string name="renderer_chart_total">总支出</string>
     <string name="renderer_bar_tap_hint">点选柱子查看金额</string>
     <string name="renderer_bar_detail">%1$s · %2$s</string>
