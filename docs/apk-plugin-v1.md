@@ -65,6 +65,8 @@ PluginRegistry                      TravelApkProvider
 | `data` | `PluginPageDataRequest` JSON | `json: PluginDataResult` | 动态数据源 |
 | `exportBackup` | `null` | `json: PluginDataSnapshot` | 导出全部数据 |
 | `importBackup` | `PluginDataSnapshot` JSON | `ok: Boolean` | 覆盖导入数据 |
+| `schedule` | `null` | `json: PluginSchedule` | 定时任务：是否启用与下次触发时间；未实现时宿主视为未启用 |
+| `scheduledTask` | `PluginScheduledTaskRequest` JSON | `json: PluginScheduledTaskResult` | 定时任务到点回调：返回通知内容与下次触发时间 |
 | `chunk` | `"<transferId>:<index>"` | `ok: Boolean`、`data: Base64` | 拉取大响应分片 |
 | `chunkDone` | `transferId` | `ok: Boolean` | 释放分片缓存 |
 

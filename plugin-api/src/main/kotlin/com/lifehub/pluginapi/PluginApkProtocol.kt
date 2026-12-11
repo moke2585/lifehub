@@ -39,6 +39,12 @@ object PluginApkProtocol {
     const val METHOD_IMPORT_BACKUP: String = "importBackup"
     const val METHOD_AI_TOOL: String = "aiTool"
 
+    /** 定时任务：宿主查询插件下次触发时间；旧插件不实现时宿主视为未启用定时任务。 */
+    const val METHOD_SCHEDULE: String = "schedule"
+
+    /** 定时任务：宿主到点回调插件，插件返回要发送的通知与下次触发时间。 */
+    const val METHOD_SCHEDULED_TASK: String = "scheduledTask"
+
     /** 大响应分片：先返回传输 ID，宿主再按块拉取。 */
     const val METHOD_CHUNK: String = "chunk"
     const val METHOD_CHUNK_DONE: String = "chunkDone"

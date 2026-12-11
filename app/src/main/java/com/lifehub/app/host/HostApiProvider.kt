@@ -57,6 +57,13 @@ class HostApiProvider : ContentProvider() {
                     capturePhoto(app, arg, extras)
                 }
 
+                PluginHostProtocol.METHOD_SCHEDULE_SYNC -> {
+                    requireCapability(app, pluginId, PluginCapabilities.NOTIFICATION_SCHEDULE)
+                    // 异步重新排程：不能在插件的 Binder 调用里回调插件 provider，避免跨进程互等。
+                    app.pluginScheduleManager.syncAsync(pluginId)
+                    hostJson("{}")
+                }
+
                 else -> hostError("未知宿主方法：$method")
             }
         } catch (error: HostApiException) {

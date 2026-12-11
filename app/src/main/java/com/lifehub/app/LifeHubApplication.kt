@@ -29,6 +29,7 @@ import com.lifehub.app.capability.PluginCapabilityBroker
 import com.lifehub.app.capability.PluginCapabilityGrantStore
 import com.lifehub.app.capability.SharedPreferencesCapabilityGrantStore
 import com.lifehub.app.core.AppLog
+import com.lifehub.app.host.schedule.PluginScheduleManager
 import com.lifehub.app.data.PluginStorageFactory
 import com.lifehub.app.data.SqlitePluginStorageFactory
 import com.lifehub.app.market.download.ArtifactDownloader
@@ -261,6 +262,18 @@ class LifeHubApplication : Application() {
         )
     }
 
+    /** 定时通知调度：按插件声明排闹钟，到点回调插件并由宿主统一发送通知。 */
+    val pluginScheduleManager: PluginScheduleManager by lazy {
+        PluginScheduleManager(
+            context = this,
+            apkPluginSource = apkPluginSource,
+            registry = pluginRegistry,
+            capabilityBroker = capabilityBroker,
+            scope = migrationScope,
+            log = { message -> AppLog.event(AppLog.Category.PLUGIN, message) },
+        )
+    }
+
     val aiToolGrants: AiToolGrantStore by lazy {
         SharedPreferencesAiToolGrantStore(
             getSharedPreferences(AI_TOOL_PREFERENCES, MODE_PRIVATE),
@@ -460,6 +473,8 @@ class LifeHubApplication : Application() {
         super.onCreate()
         AppLog.event(AppLog.Category.STARTUP, "application_created")
         appUpdateManager.check(force = false)
+        // 闹钟不跨进程保留以外的场景（首次授权、插件设置变更）在这里补一次排程。
+        pluginScheduleManager.syncAllAsync()
         migrationScope.launch {
             val changed = listOf(
                 ledgerApkMigration.migrateIfNeeded().getOrNull()?.changed == true,

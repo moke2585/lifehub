@@ -213,6 +213,7 @@
     <string name="capability_storage_private">插件私有存储</string>
     <string name="capability_device_camera">调用摄像头</string>
     <string name="capability_notification_send">发送通知</string>
+    <string name="capability_notification_schedule">定时通知提醒</string>
     <string name="capability_calendar_write">写入日历</string>
     <string name="capability_granted">已授权</string>
     <string name="capability_not_granted">未授权</string>

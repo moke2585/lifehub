@@ -23,6 +23,9 @@ import com.lifehub.pluginapi.PluginDescriptor
 import com.lifehub.pluginapi.PluginManifestParser
 import com.lifehub.pluginapi.PluginPageDataRequest
 import com.lifehub.pluginapi.PluginPathRules
+import com.lifehub.pluginapi.PluginSchedule
+import com.lifehub.pluginapi.PluginScheduledTaskRequest
+import com.lifehub.pluginapi.PluginScheduledTaskResult
 import com.lifehub.pluginapi.PluginSchemaLimits
 import com.lifehub.app.plugin.PluginPackageSource
 import com.lifehub.app.plugin.PluginPackageTrust
@@ -257,6 +260,27 @@ class ApkPluginPackageSource(
         }
         return runCatching {
             PluginApkProtocol.json.decodeFromString<PluginAiToolCallResponse>(json)
+        }.getOrNull()
+    }
+
+    /** 查询插件声明的定时任务；插件未实现 `schedule` 或返回无效结果时返回 null。 */
+    fun querySchedule(pluginId: String): PluginSchedule? {
+        val handle = discover()[pluginId] ?: return null
+        val bundle = call(handle, PluginApkProtocol.METHOD_SCHEDULE, null) ?: return null
+        val json = bundle.json() ?: return null
+        return runCatching {
+            PluginApkProtocol.json.decodeFromString<PluginSchedule>(json)
+        }.getOrNull()
+    }
+
+    /** 到点回调插件；插件未实现 `scheduledTask` 或返回无效结果时返回 null。 */
+    fun runScheduledTask(pluginId: String, firedAt: Long): PluginScheduledTaskResult? {
+        val handle = discover()[pluginId] ?: return null
+        val payload = PluginApkProtocol.json.encodeToString(PluginScheduledTaskRequest(firedAt))
+        val bundle = call(handle, PluginApkProtocol.METHOD_SCHEDULED_TASK, payload) ?: return null
+        val json = bundle.json() ?: return null
+        return runCatching {
+            PluginApkProtocol.json.decodeFromString<PluginScheduledTaskResult>(json)
         }.getOrNull()
     }
 

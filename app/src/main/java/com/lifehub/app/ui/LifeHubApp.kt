@@ -555,7 +555,8 @@ private fun PluginRoutes(
     val requestHostPermissions: (PluginDescriptor) -> Unit = { descriptor ->
         val capabilityIds = descriptor.manifest?.capabilities.orEmpty().map { it.id }.toSet()
         val wanted = buildList {
-            if (PluginCapabilities.NOTIFICATION_SEND in capabilityIds &&
+            if ((PluginCapabilities.NOTIFICATION_SEND in capabilityIds ||
+                    PluginCapabilities.NOTIFICATION_SCHEDULE in capabilityIds) &&
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
             ) {
                 add(Manifest.permission.POST_NOTIFICATIONS)

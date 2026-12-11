@@ -58,9 +58,10 @@ manifest 的 `pluginSdkVersion` 必须与宿主 SDK 主版本一致；`minHostVe
 - `storage.private`：访问插件私有存储。
 - `device.camera`：通过宿主调起系统相机拍摄照片。
 - `notification.send`：通过宿主向通知栏发送通知。
+- `notification.schedule`：由宿主按插件声明的时间定时回调插件并发送通知；插件进程不常驻。
 - `calendar.write`：通过宿主向系统日历写入事件。
 
-每项能力必须有 `reason`。启用前宿主展示用途并请求用户确认；新增能力需要重新授权。`device.camera`、`notification.send`、`calendar.write` 只对 APK 插件开放，调用方式见第 9 节。
+每项能力必须有 `reason`。启用前宿主展示用途并请求用户确认；新增能力需要重新授权。`device.camera`、`notification.send`、`notification.schedule`、`calendar.write` 只对 APK 插件开放，调用方式见第 9 节。
 
 ## 3. Action
 
@@ -128,8 +129,13 @@ fun interface PluginPageDataHandler {
 | `chartTotal` | `String` | 图表总计 |
 | `periodLabel` | `String` | 周期标签 |
 | `geo` | `PluginGeoMapData?` | 行政区划地图 |
+| `fieldValues` | `Map<String, String>` | 回填页面输入值（见下） |
 | `emptyTitle` / `emptyMessage` | `String` | 空态 |
 | `isError` | `Boolean` | 错误态 |
+
+`fieldValues` 用于设置页等需要展示已保存值的场景：宿主把值写入页面已声明的输入 id，只写用户还没改动过的输入；页面未声明的 id、导航参数已给出的 id 与不在选项内的值都会被忽略。开关写 `"true"`/`"false"`，`timePicker` 写 `HH:mm`，`slider` 写数值文本，`chips`/`segmented`/`selector` 写选项值。
+
+冲突时的优先级：导航参数 > 用户已输入的值 > `fieldValues`；同页多个数据源给出同一个 id 时按加载顺序以最后一份为准，错误态（`isError`）数据源不参与回填。
 
 ### `PluginDataItem`
 
@@ -155,6 +161,7 @@ fun interface PluginPageDataHandler {
 | `MAX_METRICS` | 5 |
 | `MAX_BARS` | 31 |
 | `MAX_SEGMENTS` | 8 |
+| `MAX_FIELD_VALUES` | 64 |
 | `MAX_TEXT_LENGTH` | 500 |
 | `MAX_GEO_REGIONS` | 500 |
 | `MAX_GEO_POINTS` | 40000 |
@@ -290,6 +297,7 @@ APK 插件通过宿主导出的 `ContentProvider` 反向调用设备的摄像头
 | 能力 | 方法 | 请求 | 结果 |
 |---|---|---|---|
 | `notification.send` | `notify` | `HostNotificationRequest` | `HostNotificationResult` |
+| `notification.schedule` | `scheduleSync` | 无 | `{}`；宿主异步重新排程，不在本次调用里回调插件 |
 | `calendar.write` | `insertCalendarEvent` | `HostCalendarEventRequest` | `HostCalendarEventResult` |
 | `device.camera` | `capturePhoto` | `HostCameraCaptureRequest`；extras 必须含 mutable `PendingIntent` | `HostCameraCaptureResult`（立即返回 accepted，拍摄结果异步回传） |
 
@@ -299,6 +307,16 @@ APK 插件通过宿主导出的 `ContentProvider` 反向调用设备的摄像头
 - Android 13+ 需要 `POST_NOTIFICATIONS`；启用插件时宿主会请求该权限。
 - 标题最多 200 字，正文最多 2000 字；点击通知打开 LifeHub。
 - `notificationId` 可省略，由宿主按插件生成。
+
+### 定时通知提醒
+
+- 插件在 manifest 声明 `notification.schedule` 并获用户授权后，宿主用 `AlarmManager` 按插件给出的时间排程；到点时宿主回调插件 provider 的 `scheduledTask`，再由宿主统一发送通知（渠道、权限与长度限制同「通知」）。
+- 插件 provider 需实现两个方法（见 [APK 插件契约](apk-plugin-v1.md#2-provider-方法)）：
+  - `schedule`：返回 `PluginSchedule(enabled, nextRunAt)`；`enabled=false` 或 `nextRunAt<=0` 时宿主取消闹钟。
+  - `scheduledTask`：入参 `PluginScheduledTaskRequest(firedAt)`，返回 `PluginScheduledTaskResult(notification, nextRunAt)`；`notification` 为 `null` 表示本次不通知，`nextRunAt` 是下次触发时间。
+- 插件设置变更后调用宿主 `scheduleSync`，宿主异步重新查询 `schedule`。
+- 闹钟不跨重启保留：宿主在 `BOOT_COMPLETED`、自身更新后与应用启动时重建排程；到点时会重新校验插件状态与能力授权，插件被停用或撤销能力时取消闹钟。
+- 精确闹钟：Android 13+（宿主 targetSdk 33+）默认不授予 `SCHEDULE_EXACT_ALARM`，宿主退化为 15 分钟窗口闹钟，提醒可能延后；用户授予「闹钟和提醒」后恢复精确。
 
 ### 日历
 

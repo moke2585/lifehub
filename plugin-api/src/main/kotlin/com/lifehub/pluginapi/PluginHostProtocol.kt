@@ -27,6 +27,14 @@ object PluginHostProtocol {
     const val METHOD_INSERT_CALENDAR_EVENT: String = "insertCalendarEvent"
     const val METHOD_CAPTURE_PHOTO: String = "capturePhoto"
 
+    /**
+     * 插件设置变更后通知宿主重新排程。
+     *
+     * 宿主只异步重新查询插件的 [PluginSchedule]，不会在本次 Binder 调用里回调插件，
+     * 避免跨进程互等；插件未实现或未声明 `notification.schedule` 时宿主直接拒绝。
+     */
+    const val METHOD_SCHEDULE_SYNC: String = "scheduleSync"
+
     /** Bundle 中的 JSON 字段名，与 [PluginApkProtocol] 保持一致。 */
     const val KEY_JSON: String = "json"
     const val KEY_OK: String = "ok"

@@ -36,6 +36,7 @@ internal fun capabilityLabel(capabilityId: String): String = when (capabilityId)
     PluginCapabilities.PRIVATE_STORAGE -> stringResource(R.string.capability_storage_private)
     PluginCapabilities.DEVICE_CAMERA -> stringResource(R.string.capability_device_camera)
     PluginCapabilities.NOTIFICATION_SEND -> stringResource(R.string.capability_notification_send)
+    PluginCapabilities.NOTIFICATION_SCHEDULE -> stringResource(R.string.capability_notification_schedule)
     PluginCapabilities.CALENDAR_WRITE -> stringResource(R.string.capability_calendar_write)
     else -> capabilityId
 }
