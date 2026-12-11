@@ -21,7 +21,7 @@ lifehub/                    本仓库：宿主、plugin-api、plugin-runtime、d
 ../lifehub-plugin-index/    索引 registry.json 与签名
 ```
 
-`settings.gradle.kts` 用 `projectDir` 引入同级插件。单独签出本仓库无法构建插件 APK；构建插件/校验需要宿主与四个同级插件仓库就位。
+`settings.gradle.kts` 不再引入插件目录（ADR-0016）：宿主把插件契约发布为 Maven 构件，插件仓库独立构建。单独签出本仓库即可完成宿主的构建、测试与发布。
 
 ## 构建环境
 
@@ -44,7 +44,7 @@ $env:JAVA_HOME="C:\path\to\jdk-17"
 | `:plugin-runtime` | `PluginModule`、存储工具、ZIP 读取/验签、`ApkTransferStore` |
 | `:plugin-testing` | 测试内存存储 |
 | `:dev-harness` | 插件包校验与生命周期模拟 |
-| `:plugins:*` | 同级插件仓库模块，仅供构建插件 APK |
+| Maven 构件 | `plugin-api`/`plugin-runtime`/`plugin-testing`/`dev-harness` 随宿主发布（`lifehubSdkVersion`），插件仓库独立构建（ADR-0016） |
 
 ## 关键文件
 
@@ -130,7 +130,7 @@ $env:JAVA_HOME="C:\path\to\jdk-17"
 
 - 同 `pluginId` 同时存在内置与 APK 会冲突；当前业务插件只走 APK。
 - 宿主设备服务 provider 只接受已发现插件的包名；插件在宿主注册表加载前调用会被拒绝。
-- `settings.gradle.kts` 必须能找到四个同级插件仓库（ledger、memo、travel、lunasprout）；缺失会导致配置失败。
+- 插件仓库独立构建（ADR-0016）：SDK 版本 `lifehubSdkVersion` 修改 plugin-api/plugin-runtime 后必须随宿主发版提升；插件仓库首次构建需自己的 `local.properties`（`sdk.dir`）。
 - 本机 Gradle daemon 可能 OOM；使用 `-Dorg.gradle.jvmargs=-Xmx1024m` 或 `--no-daemon --max-workers=1`。
 - Debug/Release 签名不同；切换插件安装前先卸载旧包。
 - 备份导入仍受 512 KiB 限制，导出已支持分片。

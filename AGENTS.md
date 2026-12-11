@@ -17,7 +17,7 @@
 3. **实现**：保持 Kotlin 风格与中文注释；新增逻辑先写/改测试。
 4. **验证**：
    - `.\gradlew.bat :app:testDebugUnitTest`
-   - `.\gradlew.bat :dev-harness:validatePlugins`
+   - `.\gradlew.bat :dev-harness:validatePlugins`（宿主内置示例；插件包自检在各插件仓库的测试内）
    - 涉及 UI/协议/迁移/市场时，安装 debug 包到真机并抓 `LifeHub` 日志。
 5. **文档**：更新 `README.md`、`docs/api.md`、`docs/apk-plugin-v1.md` 或对应 ADR。
 6. **提交**：`[type]: 内容`，一个提交一件事。
@@ -32,7 +32,7 @@
 | 插件迁移 | 旧库迁移日志、数据条数、卸载重装 |
 | 市场安装 | 索引条目、SHA-256、签名、`PackageInstaller` 流程 |
 | 备份 | 导出/导入、旧备份桥接、失败回滚 |
-| 页面 schema | `:dev-harness:validatePlugins` + 真机渲染 |
+| 页面 schema | 插件仓库自检测试（dev-harness 构件）+ 真机渲染；宿主内置示例用 `:dev-harness:validatePlugins` |
 
 ## 禁止事项
 

@@ -76,7 +76,7 @@
 python tools/generate_v1_pages.py --check
 ```
 
-CI 会在 `:dev-harness:validatePlugins` 之前执行该命令；生成结果与仓库不一致时直接失败。
+该命令仅用于开发期核对生成物（在宿主仓库运行）。CI 自 ADR-0016 起不再执行生成器检查；双轨一致性由各插件仓库的自检测试（dev-harness 构件，校验 v1/v2 语义契约相等）在 CI 中保证。
 
 ## 未知节点的降级
 
@@ -165,5 +165,5 @@ CI 会在 `:dev-harness:validatePlugins` 之前执行该命令；生成结果与
 
 1. 先在 `pages-v2/` 写 v2 页面，`pages/` 保持不动。
 2. manifest 增加 `fileV2`，**不要**修改 `file`。
-3. 用 `:dev-harness:validatePlugins` 校验，两条轨道都会检查。
+3. 用插件仓库的自检测试或 `:dev-harness:run --args=<插件目录>` 校验，两条轨道都会检查。
 4. v2 页面里不要新增或改名输入 id、数据源 id 与 `actionId`，否则两条轨道的数据语义会分叉。

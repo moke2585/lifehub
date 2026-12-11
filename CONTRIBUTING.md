@@ -13,7 +13,7 @@ lifehub-plugin-lunasprout/  月芽插件
 lifehub-plugin-index/       插件索引与签名
 ```
 
-宿主 `settings.gradle.kts` 通过 `projectDir` 引入同级插件仓库。修改插件协议或宿主接口时，需要同时检查宿主与各插件仓库的构建与文档。
+宿主把插件契约发布为 Maven 构件，插件仓库独立构建（ADR-0016）。修改 `plugin-api`/`plugin-runtime` 时必须提升 `lifehubSdkVersion` 并随宿主发版发布构件，之后各插件仓库升级自己的 `lifehubSdkVersion`。
 
 ## 分支与提交
 
@@ -61,11 +61,11 @@ lifehub-plugin-index/       插件索引与签名
 .\gradlew.bat :dev-harness:validatePlugins
 ```
 
-插件仓库：
+插件仓库（独立构建，以 ledger 为例）：
 
 ```powershell
-.\gradlew.bat :plugins:<name>:testDebugUnitTest
-.\gradlew.bat :dev-harness:validatePlugins
+cd ..\lifehub-plugin-ledger
+.\gradlew.bat testDebugUnitTest
 ```
 
 涉及插件协议、数据迁移、备份或市场安装的改动，需要在真机上验证对应路径，并在提交说明中写明验证结果。
@@ -81,7 +81,7 @@ lifehub-plugin-index/       插件索引与签名
 
 ## 发布
 
-- 宿主：推送 `v*` 标签，`release.yml` 构建签名 APK 并创建 GitHub Release（标题 `LifeHub <版本>`，上传 `app-release.apk`、`app-release.sha256`、`build-info.txt`）。
+- 宿主：推送 `v*` 标签，`release.yml` 构建签名 APK、把插件 SDK 构件发布到 GitHub Pages Maven 仓库（同版本禁止覆盖），并创建 GitHub Release（标题 `LifeHub <版本>`，上传 `app-release.apk`、`app-release.sha256`、`build-info.txt`）。
 - 宿主补发：已推送的标签可在 Actions → Release → Run workflow 里填标签重新构建并补建 Release。
 - 发布说明：放在 `docs/release-notes/<标签>.md`（标签里没有时工作流回退到默认分支的同名文件），都没有则按提交自动生成。
 - 插件：在对应插件仓库推送 `v*` 标签，Release 工作流构建 APK、生成 `plugin-release.json`。

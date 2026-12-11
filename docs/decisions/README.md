@@ -23,5 +23,6 @@
 | [ADR-0013](0013-ai-provider-profiles.md) | AI 供应商档案与多协议适配 | 已接受 | 2026-12-09 |
 | [ADR-0014](0014-ai-streaming.md) | AI 对话流式输出与停止生成 | 已接受 | 2026-12-09 |
 | [ADR-0015](0015-ui-polish-and-wide-layout.md) | 界面打磨、宽屏适配与动效约定 | 已接受 | 2026-12-10 |
+| [ADR-0016](0016-sdk-standalone-publish.md) | 插件 SDK 独立发布与构建解耦 | 已接受 | 2026-12-11 |
 
 首版范围冻结见 [scope-freeze.md](scope-freeze.md)。

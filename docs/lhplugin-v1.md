@@ -149,13 +149,7 @@ openssl pkcs8 -topk8 -nocrypt -in plugin-key.pem -out plugin-key.pk8
 openssl ec -in plugin-key.pem -pubout -outform DER | base64 -w0
 ```
 
-打包后按第 4 节生成 `manifest.sig`，再用工具校验：
-
-```powershell
-.\gradlew.bat :dev-harness:validatePlugins --args="path\to\plugin.lhplugin"
-```
-
-或直接运行 dev-harness：
+打包后按第 4 节生成 `manifest.sig`，再用工具校验（含结构与签名）：
 
 ```powershell
 .\gradlew.bat :dev-harness:run --args="path\to\plugin.lhplugin"

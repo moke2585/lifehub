@@ -165,7 +165,7 @@ APK 插件自行负责跨进程数据迁移；升级插件时应在 `importBacku
 ## 10. 校验与测试
 
 ```powershell
-# 校验全部同级插件与 samples
+# 校验宿主内置示例插件包（ADR-0016 起宿主 CI 只校验内置范围）
 .\gradlew.bat :dev-harness:validatePlugins
 
 # 校验单个插件目录
@@ -174,9 +174,12 @@ APK 插件自行负责跨进程数据迁移；升级插件时应在 `importBacku
 # 校验 .lhplugin（含结构与签名）
 .\gradlew.bat :dev-harness:run --args="path\to\plugin.lhplugin"
 
-# 插件单元测试（以记账为例）
-.\gradlew.bat :plugins:ledger:testDebugUnitTest
+# 插件单元测试与包自检（在插件仓库内独立执行，以记账为例）
+cd ..\lifehub-plugin-ledger
+.\gradlew.bat testDebugUnitTest
 ```
+
+插件仓库的自检测试使用 dev-harness 的 Maven 构件校验自己的 manifest 与页面 schema（含 v1/v2 双轨语义一致性）。
 
 选项：
 
@@ -190,9 +193,9 @@ APK 插件自行负责跨进程数据迁移；升级插件时应在 `importBacku
 
 以任务清单为例：
 
-- 共享库：`:plugins:memo`（handler + manifest + pages）
+- 共享库：插件仓库 `lifehub-plugin-memo` 根项目（handler + manifest + pages，独立构建）
 - APK 模块：`:plugins:memo-apk`（application + provider + 自有 SQLite）
-- 构建：`.\gradlew.bat :plugins:memo-apk:assembleDebug`
+- 构建：在 `lifehub-plugin-memo` 内执行 `.\gradlew.bat :plugins:memo-apk:assembleDebug`
 - 安装：`adb install -r lifehub-plugin-memo/apk/build/outputs/apk/debug/memo-apk-debug.apk`
 
 APK 协议 v2 支持大响应分片：单次 Binder 仍为 512 KiB，超过时 provider 写入私有 cache，宿主按 256 KiB 分片拉取并校验 SHA-256，单次传输上限 32 MiB。旅迹的全国地图与高清 PNG 导出都使用该通道。

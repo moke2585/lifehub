@@ -35,22 +35,20 @@
 | [lifehub-plugin-lunasprout](https://github.com/moke2585/lifehub-plugin-lunasprout) | 第一方插件仓库 |
 | [lifehub-plugin-index](https://github.com/moke2585/lifehub-plugin-index) | 插件索引 `registry.json` 与签名 |
 
-`settings.gradle.kts` 通过 `projectDir` 把同级插件目录纳入同一次 Gradle 构建，Git 历史互不包含；单独签出宿主无法构建插件 APK。业务插件不编译进宿主 APK，安装后由 APK provider 提供页面与数据。
+插件仓库自 ADR-0016 起独立构建：宿主把 `plugin-api` / `plugin-runtime` / `plugin-testing` / `dev-harness` 作为 Maven 构件发布（版本 = `gradle.properties` 的 `lifehubSdkVersion`，渠道为 GitHub Pages Maven 仓库），插件仓库声明 `lifehubSdkVersion` 独立编译——Git 历史互不包含，构建互不依赖。业务插件不编译进宿主 APK，安装后由 APK provider 提供页面与数据。
 
 ## 快速开始
 
 ```powershell
 git clone https://github.com/moke2585/lifehub.git
-git clone https://github.com/moke2585/lifehub-plugin-ledger.git
-git clone https://github.com/moke2585/lifehub-plugin-memo.git
-git clone https://github.com/moke2585/lifehub-plugin-travel.git
-git clone https://github.com/moke2585/lifehub-plugin-lunasprout.git
 
 cd lifehub
 # local.properties（不要提交）：sdk.dir=C\:\\Android\\Sdk
 $env:JAVA_HOME="C:\path\to\jdk-17"
 .\gradlew.bat :app:assembleDebug
 ```
+
+插件仓库独立构建，宿主开发无需克隆插件仓库。
 
 环境要求：
 
@@ -69,7 +67,7 @@ $env:JAVA_HOME="C:\path\to\jdk-17"
 | `:plugin-runtime` | `PluginModule` 契约、存储工具、`.lhplugin` 读取与验签、APK 分片存储 |
 | `:plugin-testing` | 插件单元测试使用的内存存储 |
 | `:dev-harness` | 插件包校验与生命周期模拟工具 |
-| `:plugins:*` | 由同级插件仓库提供的插件实现与 APK 模块，仅供构建插件 APK |
+| Maven 构件 | `plugin-api` / `plugin-runtime` / `plugin-testing` / `dev-harness` 随宿主发布到 GitHub Pages Maven 仓库，供插件仓库独立构建（ADR-0016） |
 
 ## 插件运行时
 
@@ -136,7 +134,7 @@ APK 插件可通过宿主导出的 provider 调用摄像头、通知与日历：
 # 插件 SDK 与运行时测试
 .\gradlew.bat :plugin-api:test :plugin-runtime:test
 
-# 校验同级插件包与示例
+# 校验宿主内置示例插件包
 .\gradlew.bat :dev-harness:validatePlugins
 
 # lint
@@ -163,7 +161,7 @@ lifehub.release.keyPassword=...
 
 产物：`app/build/outputs/apk/release/app-release.apk`。
 
-CI：宿主 `.github/workflows/release.yml` 负责宿主 APK；插件仓库各自发布 APK；索引仓库 `scan.yml` 扫描 Release 开 PR，合并后 `sign.yml` 在 `index-signing` 环境签名 `registry.json`。需要配置 `LIFEHUB_KEYSTORE_BASE64`、`LIFEHUB_RELEASE_STORE_PASSWORD`、`LIFEHUB_RELEASE_KEY_ALIAS`、`LIFEHUB_RELEASE_KEY_PASSWORD`。
+CI：宿主 `.github/workflows/release.yml` 构建宿主 APK，并把插件 SDK 构件发布到 GitHub Pages Maven 仓库（同版本禁止覆盖）；插件仓库各自独立构建并发布 APK；索引仓库 `scan.yml` 扫描 Release 开 PR，合并后 `sign.yml` 在 `index-signing` 环境签名 `registry.json`。需要配置 `LIFEHUB_KEYSTORE_BASE64`、`LIFEHUB_RELEASE_STORE_PASSWORD`、`LIFEHUB_RELEASE_KEY_ALIAS`、`LIFEHUB_RELEASE_KEY_PASSWORD`。
 
 ## 文档
 
