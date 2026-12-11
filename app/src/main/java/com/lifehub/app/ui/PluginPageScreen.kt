@@ -454,6 +454,7 @@ private fun topBarIconRes(icon: String): Int? = when (icon) {
     PluginTopBarIcons.NOTES -> R.drawable.ic_notes
     PluginTopBarIcons.SEARCH -> R.drawable.ic_search
     PluginTopBarIcons.LOANS -> R.drawable.ic_loans
+    PluginTopBarIcons.SETTINGS -> R.drawable.ic_settings
     else -> null
 }
 

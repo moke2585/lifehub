@@ -88,6 +88,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
@@ -213,6 +215,7 @@ import com.lifehub.pluginapi.prunedNodes
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -276,8 +279,9 @@ fun PluginPageRenderer(
     val defaultValues = remember(document) { document.defaultFieldValues() }
     val chipOptions = remember(document) { document.collectChipOptions() }
     val declaredFieldIds = remember(document) { document.collectFieldIds().toSet() }
-    val inputValues = remember(document.pageId, initialParams, chipOptions) {
-        mutableStateMapOf<String, String>().apply {
+    /** 页面刚打开时的输入值；用来判断某个输入是否还没被用户改过。 */
+    val initialValues = remember(document.pageId, initialParams, chipOptions) {
+        buildMap {
             putAll(defaultValues)
             initialParams.forEach { (key, value) ->
                 val allowed = chipOptions[key]
@@ -286,6 +290,22 @@ fun PluginPageRenderer(
                 }
             }
         }
+    }
+    val inputValues = remember(document.pageId, initialParams, chipOptions) {
+        mutableStateMapOf<String, String>().apply { putAll(initialValues) }
+    }
+    // 数据源回填：设置页等场景由数据源给出已保存的值，合并规则见 [mergeFieldValues]。
+    LaunchedEffect(pageData) {
+        inputValues.putAll(
+            mergeFieldValues(
+                results = pageData.values,
+                declaredFieldIds = declaredFieldIds,
+                initialParams = initialParams,
+                initialValues = initialValues,
+                currentValues = inputValues,
+                chipOptions = chipOptions,
+            ),
+        )
     }
     /** 输入校验失败时的内联错误文案，按输入 id 索引。 */
     val inputErrors = remember(document.pageId) { mutableStateMapOf<String, String>() }
@@ -686,6 +706,15 @@ private fun RenderNode(
             node = node,
             value = inputValues[node.id].orEmpty(),
             onValueChange = { inputValues[node.id] = it },
+        )
+
+        is PluginNode.TimePicker -> PluginTimePickerField(
+            node = node,
+            value = inputValues[node.id].orEmpty(),
+            onSelect = { value ->
+                inputValues[node.id] = value
+                node.action?.let(onTrigger)
+            },
         )
 
         is PluginNode.IconGrid -> PluginIconGrid(
@@ -3207,6 +3236,74 @@ private fun PluginDatePickerField(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PluginTimePickerField(
+    node: PluginNode.TimePicker,
+    value: String,
+    onSelect: (String) -> Unit,
+) {
+    val parsed = remember(value) { parseTimeValue(value) }
+    var showDialog by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm)) {
+        Text(
+            text = node.label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(
+            onClick = { showDialog = true },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = parsed?.let { (hour, minute) -> formatTimeValue(hour, minute) }
+                    ?: "选择时间",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+    if (showDialog) {
+        val now = LocalTime.now()
+        val state = rememberTimePickerState(
+            initialHour = parsed?.first ?: now.hour,
+            initialMinute = parsed?.second ?: now.minute,
+            is24Hour = true,
+        )
+        AlertDialog(
+            onDismissRequest = { showDialog = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSelect(formatTimeValue(state.hour, state.minute))
+                        showDialog = false
+                    },
+                ) {
+                    Text("确定")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDialog = false }) {
+                    Text("取消")
+                }
+            },
+            text = { TimePicker(state = state) },
+        )
+    }
+}
+
+/** 解析 `HH:mm`；格式不对时返回 null，由宿主回退到当前时间。 */
+private fun parseTimeValue(value: String): Pair<Int, Int>? {
+    val parts = value.split(':')
+    if (parts.size != 2) return null
+    val hour = parts[0].toIntOrNull() ?: return null
+    val minute = parts[1].toIntOrNull() ?: return null
+    if (hour !in 0..23 || minute !in 0..59) return null
+    return hour to minute
+}
+
+private fun formatTimeValue(hour: Int, minute: Int): String = "%02d:%02d".format(hour, minute)
+
 @Composable
 private fun PluginSelector(
     node: PluginNode.Selector,
@@ -4638,6 +4735,8 @@ private fun PluginPageDocument.defaultFieldValues(): Map<String, String> = build
                 is PluginNode.DatePicker -> if (node.defaultToday) {
                     put(node.id, LocalDate.now().toString())
                 }
+                is PluginNode.TimePicker -> node.defaultValue.takeIf { it.isNotBlank() }
+                    ?.let { put(node.id, it) }
                 is PluginNode.Selector -> node.defaultValue?.let { put(node.id, it) }
                 is PluginNode.Tabs -> (node.defaultValue ?: node.options.firstOrNull()?.value)
                     ?.let { put(node.id, it) }
@@ -4665,6 +4764,35 @@ private fun PluginPageDocument.defaultFieldValues(): Map<String, String> = build
         }
     }
     visit(nodes)
+}
+
+/**
+ * 数据源回填的合并规则：返回本次可以写入的输入值。
+ *
+ * 只写页面已声明、导航参数未给出、用户尚未改动且选项合法的输入；错误态数据源不参与回填。
+ * 同页多个数据源给出同一个 id 时，按加载顺序以最后一份为准。
+ */
+internal fun mergeFieldValues(
+    results: Collection<PluginDataResult>,
+    declaredFieldIds: Set<String>,
+    initialParams: Map<String, String>,
+    initialValues: Map<String, String>,
+    currentValues: Map<String, String>,
+    chipOptions: Map<String, Set<String>>,
+): Map<String, String> {
+    val merged = mutableMapOf<String, String>()
+    for (result in results) {
+        if (result.isError) continue
+        for ((id, value) in result.fieldValues) {
+            if (id !in declaredFieldIds || id in initialParams) continue
+            // 用户改过的输入保持原样；未改动时当前值应与页面初值一致。
+            if (currentValues[id] != initialValues[id]) continue
+            val allowed = chipOptions[id]
+            if (allowed != null && value !in allowed) continue
+            merged[id] = value
+        }
+    }
+    return merged
 }
 
 private data class PendingAction(

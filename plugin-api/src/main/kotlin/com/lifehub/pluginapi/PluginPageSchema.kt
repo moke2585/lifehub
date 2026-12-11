@@ -32,8 +32,9 @@ object PluginTopBarIcons {
     const val NOTES = "notes"
     const val SEARCH = "search"
     const val LOANS = "loans"
+    const val SETTINGS = "settings"
 
-    val ALL: Set<String> = setOf(ADD, TRASH, CHART, NOTES, SEARCH, LOANS)
+    val ALL: Set<String> = setOf(ADD, TRASH, CHART, NOTES, SEARCH, LOANS, SETTINGS)
 }
 
 object PluginSelectorIcons {
@@ -169,6 +170,17 @@ sealed class PluginNode {
         val id: String,
         val placeholder: String = "选择日期",
         val defaultToday: Boolean = true,
+    ) : PluginNode()
+
+    /** Material 3 表盘时间选择；选中值以 `HH:mm` 写入 id，可选触发动作。 */
+    @Serializable
+    @SerialName("timePicker")
+    data class TimePicker(
+        val id: String,
+        val label: String = "时间",
+        /** 默认值，格式 `HH:mm`；为空时由宿主取当前时间。 */
+        val defaultValue: String = "",
+        val action: PluginAction? = null,
     ) : PluginNode()
 
     /**
@@ -452,7 +464,7 @@ object PluginNodeTypes {
         "title", "text", "button", "section", "list", "recordList", "metrics",
         "dateStrip", "dateWheel", "emojiPicker", "chips", "segmented", "datePicker",
         "iconGrid", "selector", "row", "rating", "periodNav", "barChart", "donutChart",
-        "input", "geoMap", "calendar", "actionButton", "empty", "loading",
+        "input", "geoMap", "calendar", "actionButton", "timePicker", "empty", "loading",
     )
 
     /** 只有 schemaVersion 2 才允许的节点类型。 */

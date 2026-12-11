@@ -226,6 +226,12 @@ data class PluginDataResult(
     val calendar: PluginCalendarData? = null,
     /** actionButton 节点使用的主行动；为 null 时宿主按 fallbackLabel 决定是否渲染。 */
     val primaryAction: PluginDataAction? = null,
+    /**
+     * 数据源回填的输入值：宿主把值写入页面已声明的输入 id，用于设置页等需要展示已保存值的场景。
+     *
+     * 只写入用户尚未改动过的输入；页面未声明的 id、导航参数已给出的 id 与不在选项内的值会被忽略。
+     */
+    val fieldValues: Map<String, String> = emptyMap(),
 )
 
 @Serializable
@@ -267,6 +273,7 @@ object PluginDataLimits {
     const val MAX_METRICS: Int = 5
     const val MAX_BARS: Int = 31
     const val MAX_SEGMENTS: Int = 8
+    const val MAX_FIELD_VALUES: Int = 64
     const val MAX_TEXT_LENGTH: Int = 500
     const val MAX_GEO_REGIONS: Int = 500
     const val MAX_GEO_POINTS: Int = 40000

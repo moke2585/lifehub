@@ -25,7 +25,7 @@
 
 - `pageId` 必须与 manifest 中的页面 id 一致。
 - `title` 显示在宿主顶部栏，最长 120 字符。
-- `topBarActions` 可选，最多 4 个，显示在顶部栏右侧；`icon` 支持 `add`、`trash`、`chart`、`notes`、`search`、`loans`，`action` 支持普通动作与 `confirm`。声明顺序从左到右，最后一个最靠右。
+- `topBarActions` 可选，最多 4 个，显示在顶部栏右侧；`icon` 支持 `add`、`trash`、`chart`、`notes`、`search`、`loans`、`settings`，`action` 支持普通动作与 `confirm`。声明顺序从左到右，最后一个最靠右。
 - `icon` 为 `add` 的顶栏动作由宿主提升为右下角 FAB（主创建动作），不再占用顶部栏位置；页面内容底部会自动预留安全距离。其余图标仍在顶部栏。
 - 宽屏（≥840dp）下，只有「摘要 + 列表」形态的页面会拆成两栏：记录列表必须是最后一个节点，且它之前存在指标、周期导航、图表或筛选器等摘要节点。表单页、选择页保持单列，纯表单页的最大宽度收窄到 560dp。**该启发式只对 v1 生效**；v2 页面用 `pane` 节点显式声明分栏。
 - 宽屏单列页面里的 `button` 按内容宽度左对齐（200–360dp），窄屏仍然拉满整行。
@@ -55,6 +55,7 @@
 | `chips` | `id`、`label`、`options[]`、`defaultValue?`、`action?` | 单行快捷选择，例如收支方向与分类 |
 | `segmented` | `id`、`options[]`(1–4)、`defaultValue?`、`action?` | M3 分段按钮，适合 2–4 个互斥选项；选中值写入 `id` |
 | `datePicker` | `id`、`placeholder?`、`defaultToday?` | 日期入口按钮，点击打开 M3 日历选择器；选中值以 ISO 日期写入 `id`，`defaultToday` 为 `true` 时默认今天 |
+| `timePicker` | `id`、`label?`、`defaultValue?`(`HH:mm`)、`action?` | 时间入口按钮，点击打开 M3 表盘时间选择器；点「确定」后把 `HH:mm` 写入 `id` 并触发 `action` |
 | `iconGrid` | `sourceId`、`columns?`(2–6)、`selectedInputId?`、`iconInputId?`、`maxItems?`、`collapsedRows?`(0–20)、`manageLabel?`、`manageAction?`、`emptyTitle?`、`emptyMessage?` | 数据源驱动的分类图标网格；点击单元格把 `title` 写入 `selectedInputId`、`leadingText` 写入 `iconInputId`，选中态跟随 `selectedInputId`；条目带 `clickAction` 时点击执行动作；`maxItems` 限制展示数量，`collapsedRows` 控制折叠行数（默认 3，0 不折叠），`manageAction` 提供管理入口 |
 | `selector` | `id`、`icon`(`filter`/`sort`)、`label?`、`options[]`、`defaultValue?`、`action?` | 图标 + 下拉菜单的紧凑选择器；适合筛选、排序，选择后写入 `id` 并触发 action |
 | `row` | `children`(1–4) | 水平等宽排列子节点，例如把筛选与排序放在同一行 |
@@ -85,7 +86,7 @@
 - `navigate`：只允许跳转到 manifest 已声明的页面；`params` 会作为目标页面输入框初值。
 - 触发按钮时，页面内所有输入框的值会合并进参数，优先于 action 的静态 `params`；必填项为空会阻止动作并提示。
 - `rating` 只把选中的星数写入 `id`，不会自动提交；通常再放一个按钮，用 `host` 动作把 `id` 的值交给插件。
-- `segmented` 与 `chips` 一样只写入 `id`，配置 `action` 时选择后立即触发；`datePicker` 选中日期后写入 `id`，不会自动提交。
+- `segmented` 与 `chips` 一样只写入 `id`，配置 `action` 时选择后立即触发；`datePicker` 选中日期后写入 `id`，不会自动提交；`timePicker` 在对话框点「确定」时写入 `id` 并触发 `action`。
 - `row` 会把子节点等宽排列，可把 `segmented` 与 `datePicker` 放在同一行。
 - 记录列表的行点击、滑动、`leadingAction` 与行内动作携带完整参数，宿主**不会**叠加当前页面的初始参数与输入值；`recordList` 声明 `carryInputs: true` 时会叠加当前输入值（动作自身的参数优先），用于编辑页点选分类等场景；顶栏动作与普通按钮仍会合并当前页面参数。
 - `confirm` 存在时先展示宿主确认对话框，确认后才执行。
@@ -109,6 +110,7 @@
 - 条目可选 `actionsInMenu`：为 `true` 时把全部动作收进行尾三点菜单，行内不再平铺按钮，为标题和副标题留出更多空间；整行点击与左右滑动不受影响。
 - 指标可选 `tone`，宿主据此给数值与单色进度条着色（收入绿、支出红）。指标可选 `consumedRatio`（0..1 的已消耗比例）：非 null 时宿主改为绘制双色进度条，左侧红色表示已消耗、右侧绿色表示剩余，交界处带短渐变过渡，此时忽略 `ratio`；用于预算等“越用越少”的场景。
 - 数据源还可返回 `periodLabel`（周期导航显示当前范围）、`bars`（柱状图：标签、展示值、0..1 比例）、`segments`（环图分类：标签、展示值、0..1 比例，最多 8 个）与 `chartTotal`（环图中心总额）。
+- 数据源可返回 `fieldValues`（最多 64 项，值上限 500 字符）回填页面输入，用于设置页展示已保存的值：宿主只写入页面已声明、导航参数未给出且用户尚未改动的输入 id，选项类节点要求值在选项内；开关写 `"true"`/`"false"`，`timePicker` 写 `HH:mm`，`slider` 写数值文本。
 - `barChart` 可选 `action`：用户点选柱子后可点击“查看明细”，宿主以 `barLabel`、`barValue`、`barIndex` 作为附加参数触发动作；未提供时只展示金额。
 - `metrics`、`barChart`、`donutChart`、`recordList`、`geoMap`、`periodNav` 与 `iconGrid` 可以使用同一个 `sourceId`，宿主只加载一次；第一个指标作为摘要卡的大号结余，其余显示为支出/收入两列并带比例条。
 - `iconGrid` 的数据源使用条目的 `title` 作为分类名、`leadingText` 作为图标，按返回顺序排列为 `columns` 列网格；点击普通单元格把值写入本地输入，不重新请求数据；条目带 `clickAction` 时改为执行该动作，可用于放置“自定义/新建”入口；`maxItems` 大于 0 时截断展示。种类超过 `collapsedRows` 行时默认折叠，网格下方出现带下三角的“展开”按钮，展开后变为“收起”；当前选中项位于折叠区外时自动展开。`manageAction` 渲染为网格下方的管理按钮。

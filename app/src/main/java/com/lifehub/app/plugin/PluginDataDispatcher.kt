@@ -217,6 +217,7 @@ class PluginDataDispatcher(
             require(action.label.isNotBlank()) { "主行动缺少文案" }
             require(action.label.length <= 80) { "主行动文案过长" }
         }
+        validatePluginDataFieldValues(result.fieldValues)
         return result
     }
 
@@ -233,4 +234,15 @@ internal fun validatePluginDataItemPresentation(item: PluginDataItem) {
         "数据源条目进度必须在 0..1"
     }
     require(item.progressLabel.length <= 80) { "数据源条目进度文案过长" }
+}
+
+/** 数据源回填输入值的限额校验；独立出来便于边界测试。 */
+internal fun validatePluginDataFieldValues(fieldValues: Map<String, String>) {
+    require(fieldValues.size <= PluginDataLimits.MAX_FIELD_VALUES) {
+        "数据源回填输入数量超过上限 ${PluginDataLimits.MAX_FIELD_VALUES}"
+    }
+    fieldValues.forEach { (key, value) ->
+        require(key.isNotBlank() && key.length <= 64) { "数据源回填输入名过长" }
+        require(value.length <= PluginDataLimits.MAX_TEXT_LENGTH) { "数据源回填输入值过长" }
+    }
 }

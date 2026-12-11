@@ -5,6 +5,7 @@ package com.lifehub.pluginapi
  */
 object PluginPageValidator {
     private val inputIdPattern = Regex("^[a-z][a-zA-Z0-9_]{0,63}$")
+    private val timeValuePattern = Regex("^([01]\\d|2[0-3]):[0-5]\\d$")
     private val dataSourcePattern = Regex("^[a-z][a-zA-Z0-9_]{0,63}$")
     private val actionIdPattern = Regex("^[a-z][a-zA-Z0-9_.-]*$")
     private val paramKeyPattern = Regex("^[a-zA-Z][a-zA-Z0-9_]{0,63}$")
@@ -440,6 +441,20 @@ object PluginPageValidator {
                             "日期选择占位文案",
                             PluginSchemaLimits.MAX_BUTTON_LABEL_LENGTH,
                         )
+                    }
+
+                    is PluginNode.TimePicker -> {
+                        if (!inputIdPattern.matches(node.id)) {
+                            report(PluginIssueCode.INVALID_INPUT, "时间选择 id 不合法：${node.id}")
+                        }
+                        checkText(node.label, "时间选择标签", PluginSchemaLimits.MAX_PAGE_TITLE_LENGTH)
+                        if (node.defaultValue.isNotBlank() && !timeValuePattern.matches(node.defaultValue)) {
+                            report(
+                                PluginIssueCode.INVALID_SCHEMA,
+                                "时间选择默认值格式应为 HH:mm：${node.defaultValue}",
+                            )
+                        }
+                        node.action?.let { validateAction(it) }
                     }
 
                     is PluginNode.IconGrid -> {
