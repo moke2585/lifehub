@@ -67,6 +67,8 @@ jobs:
           else
             mkdir gh-pages
             git -C gh-pages init -b gh-pages
+            # 首次发布没有 gh-pages 分支：新建的仓库没有远端，必须补上才能推送。
+            git -C gh-pages remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
           fi
           mkdir -p gh-pages/maven
           cp -r build/maven-repo/. gh-pages/maven/
