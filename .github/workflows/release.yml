@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "要构建并发布的标签（例如 v1.4.0）；用于给已推送的标签补建 Release"
+        description: "要构建并发布的标签（例如 v1.4.1）；用于给已推送的标签补建 Release"
         required: true
         default: ""
 
@@ -16,7 +16,7 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
-    # 创建 Release 需要写权限；插件仓库检出仍只需读。
+    # 创建 Release 与推送 gh-pages 需要写权限。
     permissions:
       contents: write
     env:
@@ -33,44 +33,7 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref }}
 
-      # 宿主构建要求插件仓库与宿主同级；公开仓库可直接用 github.token，
-      # 私有仓库需额外配置 LIFEHUB_PLUGIN_REPOS_TOKEN（contents: read）。
-      - name: Checkout ledger plugin repository
-        uses: actions/checkout@v7
-        with:
-          repository: ${{ github.repository_owner }}/lifehub-plugin-ledger
-          token: ${{ secrets.LIFEHUB_PLUGIN_REPOS_TOKEN || github.token }}
-          path: plugin-src/ledger
-
-      - name: Checkout memo plugin repository
-        uses: actions/checkout@v7
-        with:
-          repository: ${{ github.repository_owner }}/lifehub-plugin-memo
-          token: ${{ secrets.LIFEHUB_PLUGIN_REPOS_TOKEN || github.token }}
-          path: plugin-src/memo
-
-      - name: Checkout travel plugin repository
-        uses: actions/checkout@v7
-        with:
-          repository: ${{ github.repository_owner }}/lifehub-plugin-travel
-          token: ${{ secrets.LIFEHUB_PLUGIN_REPOS_TOKEN || github.token }}
-          path: plugin-src/travel
-
-      - name: Checkout lunasprout plugin repository
-        uses: actions/checkout@v7
-        with:
-          repository: ${{ github.repository_owner }}/lifehub-plugin-lunasprout
-          token: ${{ secrets.LIFEHUB_PLUGIN_REPOS_TOKEN || github.token }}
-          path: plugin-src/lunasprout
-
-      - name: Arrange sibling plugin repositories
-        run: |
-          mv plugin-src/ledger ../lifehub-plugin-ledger
-          mv plugin-src/memo ../lifehub-plugin-memo
-          mv plugin-src/travel ../lifehub-plugin-travel
-          mv plugin-src/lunasprout ../lifehub-plugin-lunasprout
-          rmdir plugin-src
-
+      # 自 ADR-0016 起宿主构建与插件仓库解耦：插件独立构建，宿主只发布插件 SDK 构件。
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -81,8 +44,41 @@ jobs:
       - name: Make wrapper executable
         run: chmod +x gradlew
 
-      - name: Validate plugins and run tests
-        run: ./gradlew testDebugUnitTest :plugin-runtime:test :plugin-api:test :dev-harness:test :dev-harness:validatePlugins lintDebug --stacktrace
+      - name: Run tests and validate builtin plugins
+        run: ./gradlew testDebugUnitTest :plugin-runtime:test :plugin-api:test :plugin-testing:test :dev-harness:test :dev-harness:validatePlugins lintDebug --stacktrace
+
+      - name: Publish SDK artifacts to Pages Maven repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ./gradlew publish --stacktrace
+          SDK_VERSION=$(grep '^lifehubSdkVersion=' gradle.properties | cut -d= -f2)
+          if git ls-remote --heads origin gh-pages | grep -q refs/heads/gh-pages; then
+            git fetch --depth=1 origin gh-pages
+            if git show "FETCH_HEAD:maven/com/lifehub/plugin-api/${SDK_VERSION}/plugin-api-${SDK_VERSION}.pom" >/dev/null 2>&1; then
+              echo "SDK ${SDK_VERSION} 已发布过，禁止覆盖；请先提升 gradle.properties 的 lifehubSdkVersion" >&2
+              exit 1
+            fi
+          fi
+          rm -rf gh-pages
+          if git ls-remote --heads origin gh-pages | grep -q refs/heads/gh-pages; then
+            git clone --depth=1 --branch gh-pages "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" gh-pages
+          else
+            mkdir gh-pages
+            git -C gh-pages init -b gh-pages
+          fi
+          mkdir -p gh-pages/maven
+          cp -r build/maven-repo/. gh-pages/maven/
+          git -C gh-pages config user.name "github-actions[bot]"
+          git -C gh-pages config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C gh-pages add -A
+          if git -C gh-pages diff --cached --quiet; then
+            echo "gh-pages 无变更，跳过推送"
+          else
+            git -C gh-pages commit -m "publish: SDK ${SDK_VERSION} maven 构件"
+            git -C gh-pages push origin gh-pages
+          fi
 
       - name: Decode release keystore
         env:
@@ -117,6 +113,7 @@ jobs:
             echo "java=$(java -version 2>&1 | head -n 1)"
             echo "gradle=$(grep distributionUrl gradle/wrapper/gradle-wrapper.properties | cut -d'=' -f2)"
             echo "apk_sha256=$(cut -d' ' -f1 app-release.sha256)"
+            echo "plugin_sdk=$(grep '^lifehubSdkVersion=' gradle.properties | cut -d'=' -f2)"
           } > build-info.txt
           cat build-info.txt
 
@@ -154,6 +151,6 @@ jobs:
           else
             gh release create "$RELEASE_TAG" \
               --title "LifeHub ${RELEASE_TAG#v}" \
-              "${notes_args[@]}" \
+              "${notes_args}" \
               "${assets[@]}"
           fi
