@@ -23,6 +23,7 @@
         <package android:name="com.lifehub.plugin.ledger" />
         <package android:name="com.lifehub.plugin.memo" />
         <package android:name="com.lifehub.plugin.travel" />
+        <package android:name="com.lifehub.plugin.lunasprout" />
     </queries>
 
     <application
