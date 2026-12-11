@@ -1,10 +1,15 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
     application
+    `maven-publish`
 }
 
 kotlin {
     jvmToolchain(17)
+}
+
+java {
+    withSourcesJar()
 }
 
 application {
@@ -18,17 +23,21 @@ dependencies {
     testImplementation(libs.junit)
 }
 
+publishing {
+    publications {
+        create<MavenPublication>("maven") {
+            from(components["java"])
+        }
+    }
+}
+
 tasks.register<JavaExec>("validatePlugins") {
     group = "verification"
-    description = "校验 APK 内置插件与 samples 下的插件包"
+    description = "校验宿主内置示例插件包（外部插件包由各插件仓库用 dev-harness 构件自行校验）"
     classpath = sourceSets["main"].runtimeClasspath
     mainClass.set("com.lifehub.devharness.MainKt")
     args(
         rootProject.file("app/src/main/assets/plugins").absolutePath,
-        rootProject.file("../lifehub-plugin-ledger/src/main/assets/plugins").absolutePath,
-        rootProject.file("../lifehub-plugin-memo/src/main/assets/plugins").absolutePath,
-        rootProject.file("../lifehub-plugin-lunasprout/src/main/assets/plugins").absolutePath,
-        rootProject.file("../lifehub-plugin-travel/src/main/assets/plugins").absolutePath,
         rootProject.file("samples").absolutePath,
     )
 }

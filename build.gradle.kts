@@ -1,3 +1,6 @@
+import org.gradle.api.publish.PublishingExtension
+import org.gradle.api.publish.maven.MavenPublication
+
 plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.library) apply false
@@ -14,36 +17,31 @@ subprojects {
     }
 }
 
-tasks.register("verifyPluginModuleBoundaries") {
-    group = "verification"
-    description = "检查插件模块不得引用 app 宿主内部类（plugin-runtime 除外）"
-    doLast {
-        val allowedPrefixes = listOf(
-            "import com.lifehub.app.plugin.runtime.",
-            // 插件模块自身的代码与契约仍位于 com.lifehub.app.plugins 包。
-            "import com.lifehub.app.plugins.",
-        )
-        val pluginDirs = listOf(
-            rootProject.file("../lifehub-plugin-ledger"),
-            rootProject.file("../lifehub-plugin-memo"),
-            rootProject.file("../lifehub-plugin-travel"),
-        )
-        val violations = pluginDirs.flatMap { dir ->
-            fileTree(dir) {
-                include("**/src/main/**/*.kt")
-            }.files
-        }.flatMap { file ->
-            file.readLines()
-                .filter { line ->
-                    val trimmed = line.trim()
-                    trimmed.startsWith("import com.lifehub.app.") &&
-                        allowedPrefixes.none { prefix -> trimmed.startsWith(prefix) }
+// 插件模块边界不再依赖根任务扫描：插件仓库独立构建后，类路径上只有 SDK 构件，
+// 引用宿主内部类会直接编译失败（见 ADR-0016）。
+subprojects {
+    plugins.withId("maven-publish") {
+        group = "com.lifehub"
+        version = providers.gradleProperty("lifehubSdkVersion").get()
+        extensions.configure<PublishingExtension> {
+            repositories {
+                maven {
+                    name = "pages"
+                    // CI 把该目录推送到 gh-pages，消费端通过 GitHub Pages 仓库 URL 解析。
+                    url = uri(rootProject.layout.buildDirectory.dir("maven-repo"))
                 }
-                .map { "${file.absolutePath}: ${it.trim()}" }
+            }
+            publications.withType<MavenPublication>().configureEach {
+                pom {
+                    name.set(project.name)
+                    description.set("LifeHub 插件 SDK 构件：${project.name}")
+                    url.set("https://github.com/moke2585/lifehub")
+                    scm {
+                        url.set("https://github.com/moke2585/lifehub")
+                        connection.set("scm:git:https://github.com/moke2585/lifehub.git")
+                    }
+                }
+            }
         }
-        require(violations.isEmpty()) {
-            "插件模块引用了宿主内部类：\n${violations.joinToString("\n")}"
-        }
-        println("Plugin module boundaries OK")
     }
 }
