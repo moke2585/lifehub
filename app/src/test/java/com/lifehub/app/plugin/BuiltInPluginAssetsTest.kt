@@ -12,13 +12,10 @@ import java.io.File
 
 class BuiltInPluginAssetsTest {
 
-    // 插件模块拆分后，资产随各自模块的 assets 目录一起打包进 APK。
-    // 插件仓库与宿主仓库同级，测试从 app/ 目录向上两级定位。
+    // ADR-0016 起插件仓库独立构建并在各自仓库内做包自检；宿主只校验自己的内置示例与 samples。
     private val assetRoots = listOf(
         File("src/main/assets/plugins"),
-        File("../../lifehub-plugin-ledger/src/main/assets/plugins"),
-        File("../../lifehub-plugin-memo/src/main/assets/plugins"),
-        File("../../lifehub-plugin-travel/src/main/assets/plugins"),
+        File("../samples"),
     )
 
     @Test
