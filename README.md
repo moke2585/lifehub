@@ -167,6 +167,7 @@ CI：宿主 `.github/workflows/release.yml` 构建宿主 APK，并把插件 SDK 
 
 | 文档 | 内容 |
 |---|---|
+| [docs/plugin-onboarding.md](docs/plugin-onboarding.md) | **插件开发单一入口**：项目地图、可用 API、硬性规则、验证发布与 PR 规定（新人/AI 从这里开始） |
 | [docs/plugin-development.md](docs/plugin-development.md) | 插件开发指南：形态、结构、动作、数据、测试与发布 |
 | [docs/api.md](docs/api.md) | 插件 API：manifest、action、页面数据、存储、APK 协议、宿主设备服务、限额 |
 | [docs/plugin-schema-v1.md](docs/plugin-schema-v1.md) | 页面 schema v1 |

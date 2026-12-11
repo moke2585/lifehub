@@ -139,6 +139,7 @@ $env:JAVA_HOME="C:\path\to\jdk-17"
 ## 文档索引
 
 - `README.md`：宿主概览
+- `docs/plugin-onboarding.md`：插件开发单一入口（新人/AI 首读）
 - `docs/plugin-development.md`：插件开发
 - `docs/api.md`：插件 API
 - `docs/plugin-schema-v1.md` / `home-widget-schema-v1.md`
