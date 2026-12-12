@@ -119,19 +119,11 @@ tasks.register("checkReleasePrerequisites") {
             logger.warn("WARN: 未配置 release 签名，生成的 APK 仅用于本地校验，不可发布")
         }
 
-        val pluginRoots = listOf(
-            file("src/main/assets/plugins"),
-            rootProject.file("../lifehub-plugin-ledger/src/main/assets/plugins"),
-            rootProject.file("../lifehub-plugin-memo/src/main/assets/plugins"),
-            rootProject.file("../lifehub-plugin-travel/src/main/assets/plugins"),
-        )
-        require(pluginRoots.all { it.isDirectory }) {
-            "缺少插件目录：${pluginRoots.filterNot { it.isDirectory }.joinToString { it.absolutePath }}"
-        }
-        val pluginCount = pluginRoots.sumOf { root ->
-            root.listFiles()?.count { it.isDirectory } ?: 0
-        }
-        require(pluginCount > 0) { "插件目录为空：${pluginRoots.joinToString { it.absolutePath }}" }
+        // ADR-0016 起业务插件不再内置，发布只校验宿主自带的示例插件资产。
+        val pluginRoot = file("src/main/assets/plugins")
+        require(pluginRoot.isDirectory) { "缺少内置插件目录：${pluginRoot.absolutePath}" }
+        val pluginCount = pluginRoot.listFiles()?.count { it.isDirectory } ?: 0
+        require(pluginCount > 0) { "内置插件目录为空：${pluginRoot.absolutePath}" }
         println("Release prerequisites OK: version $appVersionName ($appVersionCode), plugins=$pluginCount")
     }
 }

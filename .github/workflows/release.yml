@@ -54,10 +54,16 @@ jobs:
           set -euo pipefail
           ./gradlew publish --stacktrace
           SDK_VERSION=$(grep '^lifehubSdkVersion=' gradle.properties | cut -d= -f2)
+          POM="com/lifehub/plugin-api/${SDK_VERSION}/plugin-api-${SDK_VERSION}.pom"
           if git ls-remote --heads origin gh-pages | grep -q refs/heads/gh-pages; then
             git fetch --depth=1 origin gh-pages
-            if git show "FETCH_HEAD:maven/com/lifehub/plugin-api/${SDK_VERSION}/plugin-api-${SDK_VERSION}.pom" >/dev/null 2>&1; then
-              echo "SDK ${SDK_VERSION} 已发布过，禁止覆盖；请先提升 gradle.properties 的 lifehubSdkVersion" >&2
+            if git show "FETCH_HEAD:maven/$POM" > "$RUNNER_TEMP/published.pom" 2>/dev/null; then
+              # 同版本已发布：重跑同一次发布时元数据一致就跳过推送，不一致才要求提升版本。
+              if cmp -s "build/maven-repo/$POM" "$RUNNER_TEMP/published.pom"; then
+                echo "SDK ${SDK_VERSION} 已发布且内容一致，跳过推送"
+                exit 0
+              fi
+              echo "SDK ${SDK_VERSION} 已发布过且内容不一致，禁止覆盖；请先提升 gradle.properties 的 lifehubSdkVersion" >&2
               exit 1
             fi
           fi
