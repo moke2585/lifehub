@@ -120,11 +120,12 @@ JSON 序列化使用 `plugin-api` 中的 `PluginActionRequest`、`PluginActionRe
 
 - APK 由 Android 包管理器验证签名；升级必须使用同一签名，降级由系统拒绝。
 - 宿主只接受 `exported=true` 且声明发现 action 的 provider。
-- provider 应校验 `callingPackage`：当前实现只允许 `com.lifehub.app` 与 `com.lifehub.app.debug`。
-- 反向调用宿主设备服务时，宿主 provider 同样校验 `callingPackage` 是否属于已发现的插件，并复核能力授权。
+- 插件 provider 校验调用方：包名白名单之外，还比对调用方 APK 签名证书的 SHA-256 指纹与插件自身是否一致（包名可伪造，签名不可）。正式构建只放行 `com.lifehub.app`，`com.lifehub.app.debug` 仅在插件自身 `BuildConfig.DEBUG` 下放行；读不到调用方签名按不可信处理；插件进程内自调用（同一 UID）直接放行。
+- 宿主发现 APK 插件时核对 `signerFingerprint`（`ApkSignerTrust`）：只信任与宿主同一签名、官方签名集合，或 `PluginSignerStore` 中已为该插件固定的指纹（市场安装校验通过后自动固定）。未通过校验的第三方 APK 不进入发现结果，也就不会被标记为 `APK_PLUGIN_SIGNED`。
+- 反向调用宿主设备服务时，宿主 provider 按 `callingPackage` 反查已发现的插件并复核能力授权；缓存中查不到（宿主进程刚被系统回收）时，按包名做一次只读静态发现：先验签名，再读包内 `manifest.json` 核对 `pluginId`，全程不回调插件 provider，避免跨进程互等。
 - 宿主信任等级为 `APK_PLUGIN_SIGNED`，来源显示“外部安装 · 代码插件”。
 - APK 卸载后宿主不保留入口或占位；重新安装后重新发现。
-- 生产版仍需：签名证书固定、可选签名级权限、安装来源提示与恶意 provider 限流。
+- 生产版仍需：可选签名级权限、安装来源提示与恶意 provider 限流。
 
 ## 6. 数据与存储
 
@@ -198,6 +199,6 @@ TravelApkProvider  ──Binder──>  HostApiProvider
 ## 11. 后续
 
 - provider 请求方向分片，支持大于 512 KiB 的备份导入。
-- 签名证书固定、调用方白名单与安装来源提示。
+- 安装来源提示与恶意 provider 限流。
 - 更细的协议版本协商与能力声明。
 - 统一的插件 APK 构建、签名与 Release 模板。
