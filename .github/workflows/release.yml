@@ -159,6 +159,6 @@ jobs:
           else
             gh release create "$RELEASE_TAG" \
               --title "LifeHub ${RELEASE_TAG#v}" \
-              "${notes_args}" \
+              "${notes_args[@]}" \
               "${assets[@]}"
           fi
