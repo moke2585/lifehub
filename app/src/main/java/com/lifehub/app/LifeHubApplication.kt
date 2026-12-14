@@ -94,6 +94,7 @@ class LifeHubApplication : Application() {
         ApkPluginPackageSource(
             context = this,
             log = { message -> AppLog.event(AppLog.Category.PLUGIN, message) },
+            signerStore = pluginSignerStore,
         )
     }
 
@@ -207,6 +208,7 @@ class LifeHubApplication : Application() {
             downloader = artifactDownloader,
             zipImporter = pluginZipImporter,
             apkPluginSource = apkPluginSource,
+            signerStore = pluginSignerStore,
         )
     }
 

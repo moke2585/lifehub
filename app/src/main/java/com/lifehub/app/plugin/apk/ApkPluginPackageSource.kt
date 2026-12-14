@@ -29,6 +29,7 @@ import com.lifehub.pluginapi.PluginScheduledTaskResult
 import com.lifehub.pluginapi.PluginSchemaLimits
 import com.lifehub.app.plugin.PluginPackageSource
 import com.lifehub.app.plugin.PluginPackageTrust
+import com.lifehub.app.plugin.zip.PluginSignerStore
 import java.io.InputStream
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -88,10 +89,28 @@ data class ApkLaunchBlock(
 class ApkPluginPackageSource(
     private val context: Context,
     private val log: (String) -> Unit = {},
+    /** 已固定的插件签名者指纹；第三方插件必须在这里有记录才会被信任。 */
+    private val signerStore: PluginSignerStore? = null,
+    /** 官方签名者指纹集合；与宿主同一套签名的插件不需要在这里登记。 */
+    private val officialSignerFingerprints: Set<String> = emptySet(),
 ) : PluginPackageSource {
 
     private val resolver = context.contentResolver
     private val packageManager = context.packageManager
+
+    /** 宿主自身签名；第一方插件与宿主共用同一套签名。 */
+    private val hostSignerFingerprint: String? by lazy {
+        ApkPackageInspector.signerFingerprint(packageManager, context.packageName)
+    }
+
+    private fun isTrustedSigner(pluginId: String, fingerprint: String): Boolean =
+        ApkSignerTrust.isTrusted(
+            pluginId = pluginId,
+            signerFingerprint = fingerprint,
+            hostFingerprint = hostSignerFingerprint,
+            officialFingerprints = officialSignerFingerprints,
+            pinnedFingerprint = signerStore?.fingerprint(pluginId),
+        )
 
     @Volatile
     private var handles: Map<String, ApkPluginHandle>? = null
@@ -178,6 +197,38 @@ class ApkPluginPackageSource(
      */
     fun cachedPluginIdForPackage(packageName: String): String? =
         handles?.entries?.firstOrNull { it.value.packageName == packageName }?.key
+
+    /**
+     * 冷启动兜底：按包名只读确认调用方确实是可信的 APK 插件。
+     *
+     * 宿主被系统回收后由插件的 Binder 调用拉起时发现缓存还是空的；这里只读包信息、
+     * 静态元数据、APK 内 manifest 与签名，不回调插件 provider（避免跨进程互等）。
+     * 没有静态元数据的旧插件无法在不连接 provider 的前提下确认身份，返回 null。
+     */
+    fun resolvePluginIdForCaller(packageName: String): String? {
+        cachedPluginIdForPackage(packageName)?.let { return it }
+        if (packageName == context.packageName) return null
+        val info = runCatching {
+            packageManager.getPackageInfo(packageName, PackageManager.GET_META_DATA)
+        }.getOrNull() ?: return null
+        val metadata = staticMetadata(info.applicationInfo) as? StaticMetadata.Present
+            ?: return null
+        // 先验签名再读 APK 资产：签名不可信的包不需要碰它的内容。
+        val signer = ApkPackageInspector.signerFingerprint(packageManager, packageName)
+            ?: return null
+        if (!isTrustedSigner(metadata.pluginId, signer)) {
+            log("apk_plugin_signer_untrusted package=$packageName plugin=${metadata.pluginId}")
+            return null
+        }
+        val manifestJson = readAssetText(
+            packageName = packageName,
+            path = "${metadata.assetsRoot}/$MANIFEST_FILE",
+            limit = PluginSchemaLimits.MAX_PAGE_BYTES,
+        ) ?: return null
+        val manifest = PluginManifestParser.parse(manifestJson).getOrNull() ?: return null
+        if (manifest.pluginId != metadata.pluginId) return null
+        return manifest.pluginId
+    }
 
     fun dispatchAction(request: PluginActionRequest): PluginActionResult {
         val handle = discover()[request.pluginId]
@@ -441,6 +492,10 @@ class ApkPluginPackageSource(
         }
         val signer = ApkPackageInspector.signerFingerprint(packageManager, packageName)
             ?: return
+        if (!isTrustedSigner(manifest.pluginId, signer)) {
+            log("apk_plugin_signer_untrusted package=$packageName plugin=${manifest.pluginId}")
+            return
+        }
         discovered[manifest.pluginId] = ApkPluginHandle(
             pluginId = manifest.pluginId,
             packageName = packageName,
@@ -528,6 +583,13 @@ class ApkPluginPackageSource(
             packageManager,
             providerInfo.packageName,
         ) ?: return
+        if (!isTrustedSigner(manifest.pluginId, signer)) {
+            log(
+                "apk_plugin_signer_untrusted package=${providerInfo.packageName} " +
+                    "plugin=${manifest.pluginId}",
+            )
+            return
+        }
         discovered[manifest.pluginId] = ApkPluginHandle(
             pluginId = manifest.pluginId,
             packageName = providerInfo.packageName,

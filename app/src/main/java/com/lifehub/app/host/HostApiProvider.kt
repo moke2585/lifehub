@@ -22,15 +22,31 @@ import kotlinx.serialization.encodeToString
  */
 class HostApiProvider : ContentProvider() {
 
+    /** 测试用：覆盖「调用方包名 → 插件 ID」的解析；为 null 时走真实发现流程。 */
+    internal var callerPluginResolver: ((String) -> String?)? = null
+
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
-        val app = context?.applicationContext as? LifeHubApplication
-            ?: return hostError("宿主尚未初始化")
         val caller = callingPackage ?: return hostError("无法识别调用方")
-        val pluginId = app.apkPluginSource.cachedPluginIdForPackage(caller) ?: run {
+        val override = callerPluginResolver
+        val pluginId = if (override != null) {
+            override(caller)
+        } else {
+            val app = context?.applicationContext as? LifeHubApplication
+                ?: return hostError("宿主尚未初始化")
+            HostCallerAuthorizer(
+                cachedLookup = app.apkPluginSource::cachedPluginIdForPackage,
+                staticLookup = app.apkPluginSource::resolvePluginIdForCaller,
+            ).pluginIdFor(caller)
+        } ?: run {
             AppLog.event(AppLog.Category.PLUGIN, "host_api_rejected caller=$caller method=$method")
             return hostError("未授权的调用方")
+        }
+        // 只有需要宿主能力的方法才解析 Application；鉴权分支不依赖它。
+        val app: LifeHubApplication by lazy(LazyThreadSafetyMode.NONE) {
+            context?.applicationContext as? LifeHubApplication
+                ?: throw HostApiException("宿主尚未初始化")
         }
 
         return try {

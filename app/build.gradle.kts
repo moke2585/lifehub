@@ -94,6 +94,13 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+
+    testOptions {
+        unitTests {
+            // Robolectric 需要读取合并后的资源与 manifest。
+            isIncludeAndroidResources = true
+        }
+    }
 }
 
 kotlin {
@@ -151,5 +158,6 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
     testImplementation(project(":plugin-testing"))
 }
