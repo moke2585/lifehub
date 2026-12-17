@@ -9,6 +9,9 @@ import com.lifehub.app.LifeHubApplication
 
 /**
  * 接收 PackageInstaller 的会话状态：拉起系统确认界面，或在成功后刷新插件发现。
+ *
+ * 在 Manifest 中声明 `exported="false"`，安装结果仅通过显式 PendingIntent 投递，
+ * 外部应用无法伪造 `STATUS_SUCCESS` 触发签名者固定。
  */
 class ApkInstallReceiver : BroadcastReceiver() {
 

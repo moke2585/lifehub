@@ -1,9 +1,11 @@
 package com.lifehub.app.market.install
 
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import com.lifehub.app.LifeHubApplication
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -15,6 +17,17 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [27])
 class ApkInstallReceiverTest {
+
+    @Test
+    fun receiverIsNotExported() {
+        val app = RuntimeEnvironment.getApplication() as LifeHubApplication
+        val info = app.packageManager.getReceiverInfo(
+            ComponentName(app, ApkInstallReceiver::class.java),
+            0,
+        )
+
+        assertFalse(info.exported)
+    }
 
     @Test
     fun successPinsSignerForPlugin() {
