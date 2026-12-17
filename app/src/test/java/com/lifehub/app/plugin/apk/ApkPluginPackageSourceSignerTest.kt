@@ -1,7 +1,10 @@
 package com.lifehub.app.plugin.apk
 
+import android.content.ComponentName
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import android.content.pm.ProviderInfo
 import android.content.pm.Signature
 import android.os.Bundle
 import com.lifehub.pluginapi.PluginApkProtocol
@@ -14,6 +17,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowPackageManager
 
 /**
  * 已安装 APK 插件的签名校验：异签名包在读取它的资产之前就被拒绝。
@@ -74,6 +78,78 @@ class ApkPluginPackageSourceSignerTest {
         val source = ApkPluginPackageSource(context, log = {})
 
         assertNull(source.resolvePluginIdForCaller("com.example.not.installed"))
+    }
+
+    @Test
+    fun foreignSignedStaticPluginIsRejectedBeforeReadingAssets() {
+        val context = RuntimeEnvironment.getApplication()
+        val shadow = shadowOf(context.packageManager)
+        shadow.addPackage(packageInfo(context.packageName, "host-cert"))
+        val plugin = packageInfo(pluginPackage, "other-cert", withMetadata = true)
+        shadow.addPackage(plugin)
+        registerDiscoveryProvider(shadow, plugin)
+
+        val logs = mutableListOf<String>()
+        val source = ApkPluginPackageSource(context, log = { logs += it })
+
+        assertTrue(source.pluginIds().isEmpty())
+        assertNull(source.installedHandle(pluginId))
+        assertTrue(logs.any { it.startsWith("apk_plugin_signer_untrusted") })
+        assertFalse(logs.any { it.startsWith("apk_plugin_assets") })
+    }
+
+    @Test
+    fun foreignSignedLegacyProviderIsNotContacted() {
+        val context = RuntimeEnvironment.getApplication()
+        val shadow = shadowOf(context.packageManager)
+        shadow.addPackage(packageInfo(context.packageName, "host-cert"))
+        val plugin = packageInfo(pluginPackage, "other-cert", withMetadata = false)
+        shadow.addPackage(plugin)
+        registerDiscoveryProvider(shadow, plugin)
+
+        val logs = mutableListOf<String>()
+        val source = ApkPluginPackageSource(context, log = { logs += it })
+
+        assertTrue(source.pluginIds().isEmpty())
+        assertTrue(logs.any { it.startsWith("apk_plugin_signer_untrusted") })
+        assertFalse(logs.any { it.startsWith("apk_plugin_start_blocked") })
+        assertFalse(logs.any { it.startsWith("apk_plugin_call") })
+    }
+
+    @Test
+    fun hostSignedStaticPluginProceedsToReadAssets() {
+        val context = RuntimeEnvironment.getApplication()
+        val shadow = shadowOf(context.packageManager)
+        shadow.addPackage(packageInfo(context.packageName, "shared-cert"))
+        val plugin = packageInfo(pluginPackage, "shared-cert", withMetadata = true)
+        shadow.addPackage(plugin)
+        registerDiscoveryProvider(shadow, plugin)
+
+        val logs = mutableListOf<String>()
+        val source = ApkPluginPackageSource(context, log = { logs += it })
+
+        assertTrue(source.pluginIds().isEmpty())
+        assertFalse(logs.any { it.startsWith("apk_plugin_signer_untrusted") })
+        assertTrue(logs.any { it.startsWith("apk_plugin_assets") })
+    }
+
+    private fun registerDiscoveryProvider(
+        shadow: ShadowPackageManager,
+        info: PackageInfo,
+    ) {
+        val packageName = info.packageName
+        val providerInfo = ProviderInfo().apply {
+            this.packageName = packageName
+            name = "$packageName.DiscoverProvider"
+            authority = "$packageName.provider"
+            exported = true
+            applicationInfo = info.applicationInfo
+        }
+        shadow.addOrUpdateProvider(providerInfo)
+        shadow.addIntentFilterForProvider(
+            ComponentName(packageName, providerInfo.name),
+            IntentFilter(PluginApkProtocol.ACTION_DISCOVER),
+        )
     }
 
     private fun packageInfo(

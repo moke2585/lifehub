@@ -112,6 +112,13 @@ class ApkPluginPackageSource(
             pinnedFingerprint = signerStore?.fingerprint(pluginId),
         )
 
+    /** 旧插件没有静态元数据，连接 provider 前只能按宿主 / 官方签名判断来源。 */
+    private fun isTrustedLegacySigner(fingerprint: String): Boolean {
+        if (fingerprint.isBlank()) return false
+        if (fingerprint in officialSignerFingerprints) return true
+        return hostSignerFingerprint != null && fingerprint == hostSignerFingerprint
+    }
+
     @Volatile
     private var handles: Map<String, ApkPluginHandle>? = null
 
@@ -460,6 +467,13 @@ class ApkPluginPackageSource(
             log("apk_plugin_duplicate pluginId=${metadata.pluginId}")
             return
         }
+        // 先验签名再读 APK 资产：签名不可信的包不需要碰它的内容。
+        val signer = ApkPackageInspector.signerFingerprint(packageManager, packageName)
+            ?: return
+        if (!isTrustedSigner(metadata.pluginId, signer)) {
+            log("apk_plugin_signer_untrusted package=$packageName plugin=${metadata.pluginId}")
+            return
+        }
         val manifestJson = readAssetText(
             packageName = packageName,
             path = "${metadata.assetsRoot}/$MANIFEST_FILE",
@@ -490,8 +504,6 @@ class ApkPluginPackageSource(
             )
             return
         }
-        val signer = ApkPackageInspector.signerFingerprint(packageManager, packageName)
-            ?: return
         if (!isTrustedSigner(manifest.pluginId, signer)) {
             log("apk_plugin_signer_untrusted package=$packageName plugin=${manifest.pluginId}")
             return
@@ -514,6 +526,15 @@ class ApkPluginPackageSource(
         discovered: MutableMap<String, ApkPluginHandle>,
         restricted: MutableList<ApkLaunchBlock>,
     ) {
+        // 先验签再连接 provider：未知第三方旧插件不会拉起它的进程。
+        val signer = ApkPackageInspector.signerFingerprint(
+            packageManager,
+            providerInfo.packageName,
+        ) ?: return
+        if (!isTrustedLegacySigner(signer)) {
+            log("apk_plugin_signer_untrusted package=${providerInfo.packageName}")
+            return
+        }
         val acquired = runCatching {
             resolver.acquireContentProviderClient(Uri.parse("content://$authority"))
                 ?.use { true } ?: false
@@ -579,10 +600,6 @@ class ApkPluginPackageSource(
             return
         }
 
-        val signer = ApkPackageInspector.signerFingerprint(
-            packageManager,
-            providerInfo.packageName,
-        ) ?: return
         if (!isTrustedSigner(manifest.pluginId, signer)) {
             log(
                 "apk_plugin_signer_untrusted package=${providerInfo.packageName} " +
