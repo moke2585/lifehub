@@ -24,6 +24,11 @@ class ApkInstallReceiver : BroadcastReceiver() {
 
             PackageInstaller.STATUS_SUCCESS -> {
                 val application = context.applicationContext as? LifeHubApplication
+                val pluginId = intent.getStringExtra(EXTRA_PLUGIN_ID)
+                val signer = intent.getStringExtra(EXTRA_SIGNER_FINGERPRINT)
+                if (pluginId != null && !signer.isNullOrBlank()) {
+                    application?.pluginSignerStore?.pin(pluginId, signer, signer.take(16))
+                }
                 application?.apkPluginSource?.refresh()
                 ApkInstallStatusBus.publish(
                     ApkInstallEvent.Success(
@@ -74,5 +79,7 @@ class ApkInstallReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_INSTALL_STATUS = "com.lifehub.app.apk.INSTALL_STATUS"
         const val EXTRA_PACKAGE_NAME = "packageName"
+        const val EXTRA_PLUGIN_ID = "pluginId"
+        const val EXTRA_SIGNER_FINGERPRINT = "signerFingerprint"
     }
 }

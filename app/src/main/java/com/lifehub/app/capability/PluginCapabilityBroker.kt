@@ -16,10 +16,14 @@ sealed interface CapabilityDecision {
 class PluginCapabilityBroker(
     private val descriptorProvider: (String) -> PluginDescriptor?,
     private val grants: PluginCapabilityGrantStore,
+    private val quarantinedProvider: (String) -> Boolean = { false },
 ) {
     fun descriptor(pluginId: String): PluginDescriptor? = descriptorProvider(pluginId)
 
     fun authorize(pluginId: String, capabilityId: String): CapabilityDecision {
+        if (quarantinedProvider(pluginId)) {
+            return CapabilityDecision.Denied("插件已被隔离：$pluginId")
+        }
         val descriptor = descriptorProvider(pluginId)
             ?: return CapabilityDecision.Denied("插件不存在：$pluginId")
         if (descriptor.status != PluginStatus.ENABLED) {

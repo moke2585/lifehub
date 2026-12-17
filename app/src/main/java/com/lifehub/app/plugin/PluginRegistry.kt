@@ -15,12 +15,17 @@ import com.lifehub.pluginapi.PluginPageValidator
 import com.lifehub.pluginapi.PluginSchemaLimits
 import com.lifehub.pluginapi.PluginSource
 import com.lifehub.pluginapi.PluginStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface PluginRegistryState {
     data object Loading : PluginRegistryState
@@ -47,6 +52,7 @@ class PluginRegistry(
     private val hostInfo: HostInfo,
     private val lifecycleHandler: PluginLifecycleHandler = PluginLifecycleHandler { _, _ -> },
     private val trustPolicy: PluginTrustPolicy = PluginTrustPolicy(),
+    private val quarantinedProvider: (String) -> Boolean = { false },
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val log: (String) -> Unit = {},
 ) {
@@ -56,19 +62,40 @@ class PluginRegistry(
     @Volatile
     private var loaded = false
 
+    private val loadMutex = Mutex()
+
     suspend fun load() {
         if (loaded) return
+        loadMutex.withLock {
+            if (loaded) return
 
-        runCatching { withContext(ioDispatcher) { discoverPlugins() } }
-            .onSuccess { plugins ->
-                loaded = true
-                _state.value = PluginRegistryState.Ready(plugins)
-            }
-            .onFailure { error ->
-                _state.value = PluginRegistryState.Failed(
-                    "插件列表加载失败：${error.message ?: "未知错误"}",
-                )
-            }
+            runCatching { withContext(ioDispatcher) { discoverPlugins() } }
+                .onSuccess { plugins ->
+                    loaded = true
+                    _state.value = PluginRegistryState.Ready(plugins)
+                }
+                .onFailure { error ->
+                    // 超时或外部取消不应把注册表标记为失败，保留 Loading 供后续重试。
+                    if (error is CancellationException) throw error
+                    _state.value = PluginRegistryState.Failed(
+                        "插件列表加载失败：${error.message ?: "未知错误"}",
+                    )
+                }
+        }
+    }
+
+    /**
+     * 等待注册表就绪；尚未加载时主动触发一次加载。
+     *
+     * @return 在 [timeoutMs] 内进入 [PluginRegistryState.Ready] 返回 true，否则返回 false。
+     */
+    suspend fun awaitReady(timeoutMs: Long = DEFAULT_READY_TIMEOUT_MS): Boolean {
+        if (_state.value is PluginRegistryState.Ready) return true
+        return withTimeoutOrNull(timeoutMs) {
+            load()
+            _state.first { it !is PluginRegistryState.Loading }
+            _state.value is PluginRegistryState.Ready
+        } ?: false
     }
 
     /** 导入、卸载或升级外部插件后重新发现插件。 */
@@ -298,7 +325,13 @@ class PluginRegistry(
             PluginStatus.INCOMPATIBLE
         } else {
             when (stateStore.read(manifest.pluginId)) {
-                PluginStatus.ENABLED -> PluginStatus.ENABLED
+                // 已被隔离的插件不恢复启用，避免崩溃循环。
+                PluginStatus.ENABLED -> if (quarantinedProvider(manifest.pluginId)) {
+                    PluginStatus.DISABLED
+                } else {
+                    PluginStatus.ENABLED
+                }
+
                 PluginStatus.DISABLED -> PluginStatus.DISABLED
                 PluginStatus.UNINSTALLED -> PluginStatus.UNINSTALLED
                 else -> PluginStatus.INSTALLED
@@ -429,5 +462,6 @@ class PluginRegistry(
 
     private companion object {
         const val MANIFEST_FILE = "manifest.json"
+        const val DEFAULT_READY_TIMEOUT_MS = 3_000L
     }
 }

@@ -56,6 +56,22 @@ class PluginCapabilityBrokerTest {
     }
 
     @Test
+    fun deniesQuarantinedPlugin() {
+        val descriptor = testDescriptor()
+        val broker = PluginCapabilityBroker(
+            descriptorProvider = { descriptor },
+            grants = grants,
+            quarantinedProvider = { true },
+        )
+        grants.grant(TEST_PLUGIN_ID, setOf(PluginCapabilities.UI_ACTION))
+
+        val decision = broker.authorize(TEST_PLUGIN_ID, PluginCapabilities.UI_ACTION)
+
+        assertTrue(decision is CapabilityDecision.Denied)
+        assertTrue((decision as CapabilityDecision.Denied).reason.contains("隔离"))
+    }
+
+    @Test
     fun grantsDeclaredAndAuthorizedCapability() {
         val descriptor = testDescriptor()
         val broker = PluginCapabilityBroker({ descriptor }, grants)

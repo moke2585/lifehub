@@ -12,6 +12,7 @@ import com.lifehub.app.core.AppLog
 import com.lifehub.pluginapi.HostCameraCaptureResult
 import com.lifehub.pluginapi.PluginCapabilities
 import com.lifehub.pluginapi.PluginHostProtocol
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 
 /**
@@ -113,6 +114,10 @@ class HostApiProvider : ContentProvider() {
         pluginId: String,
         capabilityId: String,
     ) {
+        val ready = runBlocking {
+            app.pluginRegistry.awaitReady(REGISTRY_READY_TIMEOUT_MS)
+        }
+        if (!ready) throw HostApiException("宿主尚未就绪")
         when (val decision = app.capabilityBroker.authorize(pluginId, capabilityId)) {
             CapabilityDecision.Granted -> Unit
             is CapabilityDecision.Denied -> throw HostApiException(decision.reason)
@@ -139,6 +144,10 @@ class HostApiProvider : ContentProvider() {
         selection: String?,
         selectionArgs: Array<out String>?,
     ): Int = 0
+
+    private companion object {
+        const val REGISTRY_READY_TIMEOUT_MS = 3_000L
+    }
 }
 
 internal class HostApiException(message: String) : Exception(message)

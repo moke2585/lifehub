@@ -175,6 +175,7 @@ class LifeHubApplication : Application() {
             lifecycleHandler = PluginLifecycleHandler { pluginId, event ->
                 AppLog.event(AppLog.Category.PLUGIN, "lifecycle_${event.name}", pluginId)
             },
+            quarantinedProvider = { pluginId -> pluginHealthMonitor.isQuarantined(pluginId) },
             log = { message -> AppLog.event(AppLog.Category.PLUGIN, message) },
         )
     }
@@ -191,9 +192,9 @@ class LifeHubApplication : Application() {
             importDir = File(filesDir, IMPORT_DIR),
             hostInfo = hostInfo,
             signerStore = pluginSignerStore,
-            // 已安装 APK 插件保留自己的 ID，ZIP 不能覆盖。
+            // 内置与已安装 APK 插件保留自己的 ID，ZIP 不能覆盖。
             builtInPluginIds = {
-                apkPluginSource.pluginIds().toSet()
+                (builtInPluginSource.pluginIds() + apkPluginSource.pluginIds()).toSet()
             },
         )
     }
@@ -208,7 +209,6 @@ class LifeHubApplication : Application() {
             downloader = artifactDownloader,
             zipImporter = pluginZipImporter,
             apkPluginSource = apkPluginSource,
-            signerStore = pluginSignerStore,
         )
     }
 
@@ -261,6 +261,7 @@ class LifeHubApplication : Application() {
         PluginCapabilityBroker(
             descriptorProvider = { pluginId -> pluginRegistry.plugin(pluginId) },
             grants = capabilityGrants,
+            quarantinedProvider = { pluginId -> pluginHealthMonitor.isQuarantined(pluginId) },
         )
     }
 
@@ -474,6 +475,8 @@ class LifeHubApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         AppLog.event(AppLog.Category.STARTUP, "application_created")
+        // 尽早发现插件，避免无 UI 进程（闹钟、宿主服务）因注册表未加载而拒单。
+        migrationScope.launch { pluginRegistry.load() }
         appUpdateManager.check(force = false)
         // 闹钟不跨进程保留以外的场景（首次授权、插件设置变更）在这里补一次排程。
         pluginScheduleManager.syncAllAsync()

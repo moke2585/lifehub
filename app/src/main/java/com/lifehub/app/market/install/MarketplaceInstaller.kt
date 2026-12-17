@@ -9,7 +9,6 @@ import com.lifehub.app.plugin.runtime.index.IndexedPlugin
 import com.lifehub.app.plugin.runtime.version.PluginVersion
 import com.lifehub.app.plugin.zip.PluginImportPreview
 import com.lifehub.app.plugin.zip.PluginImportResult
-import com.lifehub.app.plugin.zip.PluginSignerStore
 import com.lifehub.app.plugin.zip.PluginZipImporter
 
 /**
@@ -20,8 +19,6 @@ class MarketplaceInstaller(
     private val downloader: ArtifactDownloader,
     private val zipImporter: PluginZipImporter,
     private val apkPluginSource: ApkPluginPackageSource,
-    /** 校验通过后固定 APK 插件签名者，宿主发现时才会信任非官方签名的插件。 */
-    private val signerStore: PluginSignerStore? = null,
 ) {
 
     fun inspectZip(entry: IndexedPlugin): Result<PluginImportPreview> = runCatching {
@@ -75,12 +72,7 @@ class MarketplaceInstaller(
                 installedSigner = handle?.signerFingerprint,
             )
             .getOrThrow()
-        // 索引条目、文件哈希与签名者都核对通过后才固定：后续升级必须是同一签名者。
-        signerStore?.pin(
-            entry.pluginId,
-            verified.signerFingerprint,
-            verified.signerFingerprint.take(16),
-        )
+        // 签名者固定延后到系统安装成功回调，避免用户取消安装后留下 pin。
         verified
     }
 

@@ -12,9 +12,19 @@ import java.io.IOException
 class ApkInstallSession(private val context: Context) {
 
     fun install(verified: VerifiedApk): Result<Unit> =
-        install(verified.file, verified.applicationId)
+        install(
+            file = verified.file,
+            packageName = verified.applicationId,
+            pluginId = verified.entry.pluginId,
+            signerFingerprint = verified.signerFingerprint,
+        )
 
-    fun install(file: File, packageName: String): Result<Unit> = runCatching {
+    fun install(
+        file: File,
+        packageName: String,
+        pluginId: String? = null,
+        signerFingerprint: String? = null,
+    ): Result<Unit> = runCatching {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(
             PackageInstaller.SessionParams.MODE_FULL_INSTALL,
@@ -34,6 +44,10 @@ class ApkInstallSession(private val context: Context) {
                 val intent = Intent(context, ApkInstallReceiver::class.java).apply {
                     action = ApkInstallReceiver.ACTION_INSTALL_STATUS
                     putExtra(ApkInstallReceiver.EXTRA_PACKAGE_NAME, packageName)
+                    pluginId?.let { putExtra(ApkInstallReceiver.EXTRA_PLUGIN_ID, it) }
+                    signerFingerprint?.let {
+                        putExtra(ApkInstallReceiver.EXTRA_SIGNER_FINGERPRINT, it)
+                    }
                 }
                 // PackageInstaller 会向状态 Intent 写入 extras，因此必须使用 mutable PendingIntent；
                 // 目标 receiver 是显式且 exported=false，mutable 不会暴露给其他应用。

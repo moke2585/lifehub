@@ -8,12 +8,16 @@ import com.lifehub.pluginapi.PluginSchemaLimits
 import com.lifehub.pluginapi.PluginSource
 import com.lifehub.pluginapi.PluginStatus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.InputStream
+import java.util.concurrent.atomic.AtomicInteger
 
 class PluginRegistryTest {
 
@@ -316,6 +320,63 @@ class PluginRegistryTest {
         assertEquals(2, (registry.state.value as PluginRegistryState.Ready).plugins.size)
     }
 
+    @Test
+    fun quarantinedPluginIsNotRestoredAsEnabled() = runBlocking {
+        val store = MemoryStateStore().apply { write(PLUGIN_ID, PluginStatus.ENABLED) }
+        val registry = PluginRegistry(
+            packages = validSource(),
+            stateStore = store,
+            hostInfo = host,
+            lifecycleHandler = RecordingHandler(),
+            quarantinedProvider = { it == PLUGIN_ID },
+            ioDispatcher = Dispatchers.Unconfined,
+        )
+
+        registry.load()
+
+        assertEquals(PluginStatus.DISABLED, registry.plugin(PLUGIN_ID)?.status)
+    }
+
+    @Test
+    fun awaitReadyTriggersLoadWhenNotLoaded() = runBlocking {
+        val registry = registry(validSource())
+        assertTrue(registry.state.value is PluginRegistryState.Loading)
+
+        assertTrue(registry.awaitReady())
+
+        assertEquals(PluginStatus.INSTALLED, registry.plugin(PLUGIN_ID)?.status)
+    }
+
+    @Test
+    fun awaitReadyConcurrentCallsDiscoverOnce() = runBlocking {
+        val source = CountingSource(mapOf(PLUGIN_ID to validFiles()))
+        val registry = PluginRegistry(
+            packages = source,
+            stateStore = MemoryStateStore(),
+            hostInfo = host,
+            lifecycleHandler = RecordingHandler(),
+            ioDispatcher = Dispatchers.IO,
+        )
+
+        val results = List(4) { async(Dispatchers.IO) { registry.awaitReady() } }.awaitAll()
+
+        assertTrue(results.all { it })
+        assertEquals(1, source.discoverCount.get())
+    }
+
+    @Test
+    fun awaitReadyReturnsFalseWhenLoadFails() = runBlocking {
+        val registry = registry(
+            FakeSource(
+                plugins = mapOf(PLUGIN_ID to validFiles()),
+                trust = PluginPackageTrust.UNTRUSTED,
+            ),
+        )
+
+        assertFalse(registry.awaitReady())
+        assertTrue(registry.state.value is PluginRegistryState.Failed)
+    }
+
     private fun registry(
         source: PluginPackageSource,
         store: MemoryStateStore = MemoryStateStore(),
@@ -438,4 +499,21 @@ private class RecordingHandler : PluginLifecycleHandler {
     override fun onEvent(pluginId: String, event: PluginLifecycleEvent) {
         events += pluginId to event
     }
+}
+
+private class CountingSource(
+    private val plugins: Map<String, Map<String, String>>,
+) : PluginPackageSource {
+    val discoverCount = AtomicInteger(0)
+
+    override fun pluginIds(): List<String> {
+        discoverCount.incrementAndGet()
+        Thread.sleep(50)
+        return plugins.keys.toList()
+    }
+
+    override fun open(pluginId: String, relativePath: String): InputStream? =
+        plugins[pluginId]?.get(relativePath)?.byteInputStream()
+
+    override fun trustFor(pluginId: String): PluginPackageTrust = PluginPackageTrust.APK_SIGNED
 }

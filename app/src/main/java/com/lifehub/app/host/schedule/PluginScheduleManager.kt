@@ -39,7 +39,10 @@ class PluginScheduleManager(
     /** 重新为所有已安装的 APK 插件排程；用于应用启动、开机与宿主更新后。 */
     fun syncAllAsync(onDone: () -> Unit = {}) {
         scope.launch {
-            runCatching { syncAll() }
+            runCatching {
+                registry.awaitReady()
+                syncAll()
+            }
                 .onFailure { error -> log("plugin_schedule_sync_all_failed error=${error.message}") }
             onDone()
         }
@@ -48,7 +51,10 @@ class PluginScheduleManager(
     /** 重新为单个插件排程；插件保存设置后通过 `scheduleSync` 触发。 */
     fun syncAsync(pluginId: String, onDone: () -> Unit = {}) {
         scope.launch {
-            runCatching { sync(pluginId) }
+            runCatching {
+                registry.awaitReady()
+                sync(pluginId)
+            }
                 .onFailure { error ->
                     log("plugin_schedule_sync_failed plugin=$pluginId error=${error.message}")
                 }
@@ -59,7 +65,13 @@ class PluginScheduleManager(
     /** 闹钟到点：回调插件并发送通知，然后重新排下一次。 */
     fun fireAsync(pluginId: String, onDone: () -> Unit = {}) {
         scope.launch {
-            runCatching { fire(pluginId) }
+            runCatching {
+                if (registry.awaitReady()) {
+                    fire(pluginId)
+                } else {
+                    log("plugin_schedule_not_ready plugin=$pluginId")
+                }
+            }
                 .onFailure { error ->
                     log("plugin_schedule_fire_failed plugin=$pluginId error=${error.message}")
                 }
@@ -91,6 +103,11 @@ class PluginScheduleManager(
     }
 
     private fun fire(pluginId: String) {
+        // 注册表尚未就绪时仅记录日志，保留闹钟等待后续启动 / 同步恢复。
+        if (registry.plugin(pluginId) == null) {
+            log("plugin_schedule_not_ready plugin=$pluginId")
+            return
+        }
         // 到点时重新校验：插件可能已被停用或撤销能力。
         if (!isAuthorized(pluginId)) {
             cancel(pluginId)
