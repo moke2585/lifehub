@@ -63,6 +63,7 @@ import com.lifehub.app.ui.theme.shimmer
 import com.lifehub.pluginapi.PluginAction
 import com.lifehub.pluginapi.PluginActionRequest
 import com.lifehub.pluginapi.PluginActionResult
+import com.lifehub.pluginapi.PluginApkProtocol
 import com.lifehub.pluginapi.PluginConfirmDialog
 import com.lifehub.pluginapi.PluginDataResult
 import com.lifehub.pluginapi.PluginDescriptor
@@ -461,10 +462,14 @@ private fun topBarIconRes(icon: String): Int? = when (icon) {
 /** 把插件生成的 PNG 写入系统相册；旧系统回退到应用专属图片目录。 */
 private suspend fun saveExportImage(context: Context, fileName: String, bytes: ByteArray): String? =
     withContext(Dispatchers.IO) {
+        if (bytes.isEmpty() || bytes.size > PluginApkProtocol.MAX_TRANSFER_BYTES) {
+            return@withContext null
+        }
+        val safeName = sanitizeExportFileName(fileName)
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                    put(MediaStore.Images.Media.DISPLAY_NAME, safeName)
                     put(MediaStore.Images.Media.MIME_TYPE, "image/png")
                     put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/LifeHub")
                     put(MediaStore.Images.Media.IS_PENDING, 1)
@@ -476,18 +481,47 @@ private suspend fun saveExportImage(context: Context, fileName: String, bytes: B
                 values.clear()
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
                 resolver.update(uri, values, null, null)
-                "相册/Pictures/LifeHub/$fileName"
+                "相册/Pictures/LifeHub/$safeName"
             } else {
                 val directory = File(
                     context.getExternalFilesDir(Environment.DIRECTORY_PICTURES),
                     "LifeHub",
                 ).apply { mkdirs() }
-                val file = File(directory, fileName)
+                val canonicalDirectory = directory.canonicalFile
+                val file = File(canonicalDirectory, safeName).canonicalFile
+                if (file.parentFile != canonicalDirectory) return@runCatching null
                 file.writeBytes(bytes)
                 file.absolutePath
             }
         }.getOrNull()
     }
+
+/**
+ * 清洗插件返回的导出文件名，避免路径分隔符、`..` 与控制字符逃出导出目录。
+ *
+ * 仅保留 ASCII 字母、数字、中文、`.`、`_`、`-`，压缩连续点号并限长；
+ * 清洗后为空时回退为带时间戳的默认文件名。
+ */
+internal fun sanitizeExportFileName(
+    raw: String,
+    timestamp: Long = System.currentTimeMillis(),
+): String {
+    val cleaned = buildString {
+        raw.forEach { ch ->
+            when {
+                ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' ||
+                    ch in '\u4e00'..'\u9fff' || ch == '.' || ch == '_' || ch == '-' -> append(ch)
+            }
+        }
+    }
+        .replace(Regex("\\.{2,}"), ".")
+        .trim('.')
+        .take(MAX_EXPORT_FILE_NAME_LENGTH)
+        .trim('.')
+    return cleaned.ifEmpty { "lifehub-export-$timestamp.png" }
+}
+
+private const val MAX_EXPORT_FILE_NAME_LENGTH = 80
 
 /**
  * 每个插件一套浅/深氛围图，只铺在页面顶部并向下淡出到表面色。
