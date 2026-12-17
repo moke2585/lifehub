@@ -221,7 +221,7 @@ class AppUpdateManager(
             context.packageManager,
             context.packageName,
         )
-        require(installed == null || installed == signer) { "更新包签名与已安装版本不一致" }
+        requireUpdateSigner(installed, signer)
     }
 
     private companion object {
@@ -237,4 +237,9 @@ class AppUpdateManager(
         val SHA256 = Regex("^[0-9a-f]{64}$")
         val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
     }
+}
+
+/** 更新包签名必须与已安装版本一致；本机签名读取失败时拒绝更新（fail-closed）。 */
+internal fun requireUpdateSigner(installed: String?, apk: String) {
+    require(installed != null && installed == apk) { "更新包签名与已安装版本不一致" }
 }
