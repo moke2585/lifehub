@@ -1,11 +1,18 @@
 package com.lifehub.app.ui
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class ExportFileNameTest {
+
+    @get:Rule
+    val temp = TemporaryFolder()
 
     @Test
     fun stripsPathTraversalAndSeparators() {
@@ -32,11 +39,34 @@ class ExportFileNameTest {
     }
 
     @Test
-    fun limitsLength() {
+    fun limitsLengthAndKeepsPngSuffix() {
         val result = sanitizeExportFileName("a".repeat(200) + ".png", 1L)
 
         assertEquals(80, result.length)
-        assertTrue(result.all { it == 'a' })
+        assertTrue(result.endsWith(".png"))
+        assertTrue(result.dropLast(4).all { it == 'a' })
+    }
+
+    @Test
+    fun truncatesLongChineseNameAndKeepsPngSuffix() {
+        val result = sanitizeExportFileName("旅行记录".repeat(30) + ".png", 1L)
+
+        assertEquals(80, result.length)
+        assertTrue(result.endsWith(".png"))
+        assertFalse(result.contains(".."))
+    }
+
+    @Test
+    fun resolveExportFileRejectsSiblingPrefixDirectory() {
+        val root = temp.newFolder("pictures")
+        val sibling = temp.newFolder("pictures_other")
+        File(sibling, "x.png").writeBytes(byteArrayOf(1))
+
+        assertNull(resolveExportFile(root, "../pictures_other/x.png"))
+        assertEquals(
+            File(root.canonicalFile, "ok.png"),
+            resolveExportFile(root, "ok.png"),
+        )
     }
 
     @Test

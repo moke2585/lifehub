@@ -487,9 +487,7 @@ private suspend fun saveExportImage(context: Context, fileName: String, bytes: B
                     context.getExternalFilesDir(Environment.DIRECTORY_PICTURES),
                     "LifeHub",
                 ).apply { mkdirs() }
-                val canonicalDirectory = directory.canonicalFile
-                val file = File(canonicalDirectory, safeName).canonicalFile
-                if (file.parentFile != canonicalDirectory) return@runCatching null
+                val file = resolveExportFile(directory, safeName) ?: return@runCatching null
                 file.writeBytes(bytes)
                 file.absolutePath
             }
@@ -500,7 +498,7 @@ private suspend fun saveExportImage(context: Context, fileName: String, bytes: B
  * 清洗插件返回的导出文件名，避免路径分隔符、`..` 与控制字符逃出导出目录。
  *
  * 仅保留 ASCII 字母、数字、中文、`.`、`_`、`-`，压缩连续点号并限长；
- * 清洗后为空时回退为带时间戳的默认文件名。
+ * 限长时先截断主文件名再补回 `.png` 后缀，清洗后为空时回退为带时间戳的默认文件名。
  */
 internal fun sanitizeExportFileName(
     raw: String,
@@ -516,12 +514,23 @@ internal fun sanitizeExportFileName(
     }
         .replace(Regex("\\.{2,}"), ".")
         .trim('.')
-        .take(MAX_EXPORT_FILE_NAME_LENGTH)
-        .trim('.')
-    return cleaned.ifEmpty { "lifehub-export-$timestamp.png" }
+    if (cleaned.isEmpty()) return "lifehub-export-$timestamp.png"
+    val hasPngSuffix = cleaned.endsWith(PNG_SUFFIX, ignoreCase = true)
+    val stem = if (hasPngSuffix) cleaned.dropLast(PNG_SUFFIX.length) else cleaned
+    val suffix = if (hasPngSuffix) PNG_SUFFIX else ""
+    val truncated = stem.take(MAX_EXPORT_FILE_NAME_LENGTH - suffix.length).trim('.')
+    return (truncated + suffix).ifEmpty { "lifehub-export-$timestamp.png" }
+}
+
+/** 把文件名解析到导出目录内；用父目录精确相等而不是字符串前缀匹配，避免兄弟目录绕过。 */
+internal fun resolveExportFile(directory: File, fileName: String): File? {
+    val canonicalDirectory = directory.canonicalFile
+    val candidate = File(canonicalDirectory, fileName).canonicalFile
+    return candidate.takeIf { it.parentFile == canonicalDirectory }
 }
 
 private const val MAX_EXPORT_FILE_NAME_LENGTH = 80
+private const val PNG_SUFFIX = ".png"
 
 /**
  * 每个插件一套浅/深氛围图，只铺在页面顶部并向下淡出到表面色。
