@@ -91,6 +91,16 @@ class PluginIndexParserTest {
     }
 
     @Test
+    fun rejectsApkWithDifferentApplicationId() {
+        val apk = pluginJson()
+            .replace("\"applicationId\": \"com.lifehub.plugin.memo\"", "\"applicationId\": \"com.example.other\"")
+        val result = PluginIndexParser.parse(json(apk))
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("applicationId"))
+    }
+
+    @Test
     fun rejectsZipWithDifferentApplicationId() {
         val zip = pluginJson()
             .replace("\"artifactType\": \"apk\"", "\"artifactType\": \"lhplugin\"")

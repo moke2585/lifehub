@@ -127,6 +127,8 @@ object PluginIndexValidator {
                         issues += "$prefix.applicationId 在 APK 条目中必填"
                     } else if (!PLUGIN_ID.matches(applicationId)) {
                         issues += "$prefix.applicationId 格式无效：$applicationId"
+                    } else if (applicationId != plugin.pluginId) {
+                        issues += "$prefix.applicationId 必须等于 pluginId"
                     }
                     val versionCode = plugin.versionCode
                     if (versionCode == null || versionCode <= 0) {
