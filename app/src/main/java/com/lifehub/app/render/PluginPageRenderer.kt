@@ -865,7 +865,15 @@ private fun RenderNode(
             checked = inputValues[node.id].toBoolean(),
             onCheckedChange = { checked ->
                 inputValues[node.id] = checked.toString()
-                node.action?.let(onTrigger)
+                node.action?.let { action ->
+                    // 页面跳转型开关只需携带自身参数，不应被当前表单未填项拦住；
+                    // 写操作型开关（如即时保存设置）仍走带表单校验的普通触发。
+                    if (action is PluginAction.Navigate) {
+                        onRowTrigger(action)
+                    } else {
+                        onTrigger(action)
+                    }
+                }
             },
         )
 
