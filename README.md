@@ -149,7 +149,7 @@ APK 插件可通过宿主导出的 provider 调用摄像头、通知与日历：
 
 ```properties
 # ~/.gradle/gradle.properties
-lifehub.release.storeFile=D:/keys/lifehub-release.jks
+lifehub.release.storeFile=/path/to/lifehub-release.jks
 lifehub.release.storePassword=...
 lifehub.release.keyAlias=...
 lifehub.release.keyPassword=...
@@ -171,6 +171,7 @@ CI：宿主 `.github/workflows/release.yml` 构建宿主 APK，并把插件 SDK 
 | [docs/plugin-development.md](docs/plugin-development.md) | 插件开发指南：形态、结构、动作、数据、测试与发布 |
 | [docs/api.md](docs/api.md) | 插件 API：manifest、action、页面数据、存储、APK 协议、宿主设备服务、限额 |
 | [docs/plugin-schema-v1.md](docs/plugin-schema-v1.md) | 页面 schema v1 |
+| [docs/plugin-schema-v2.md](docs/plugin-schema-v2.md) | 页面 schema v2（双轨、pane、cardList 等 v2 节点） |
 | [docs/home-widget-schema-v1.md](docs/home-widget-schema-v1.md) | 主页小组件 schema v1 |
 | [docs/lhplugin-v1.md](docs/lhplugin-v1.md) | `.lhplugin` v1 规范 |
 | [docs/apk-plugin-v1.md](docs/apk-plugin-v1.md) | APK 插件契约、分片传输与宿主设备服务 |
