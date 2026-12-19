@@ -10,4 +10,11 @@ object PluginPathRules {
         if (path.isBlank() || path.startsWith("/") || path.contains('\\')) return false
         return path.split('/').all { it.isNotEmpty() && it != "." && it != ".." }
     }
+
+    /**
+     * 美术资源路径校验：在 [isSafeRelativePath] 基础上限制长度与 ASCII 字符集，
+     * 后缀（小写 `.png` / `.webp`）由 [PluginArtLimits.hasAllowedExtension] 校验。
+     */
+    fun isSafeAssetPath(path: String): Boolean =
+        PluginArtLimits.hasSafePathCharacters(path) && isSafeRelativePath(path)
 }

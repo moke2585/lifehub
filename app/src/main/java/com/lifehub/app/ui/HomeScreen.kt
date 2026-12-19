@@ -1430,7 +1430,7 @@ private fun PluginHomeCard(
         ) {
             // 顶部：图标徽章撑起视觉重心，状态与次要操作收在右侧。
             Row(verticalAlignment = Alignment.CenterVertically) {
-                PluginIconBadge(icon = manifest?.icon)
+                PluginIconBadge(pluginId = descriptor.pluginId, manifest = manifest)
                 Spacer(modifier = Modifier.width(LifeHubSpacing.md))
                 Column(
                     modifier = Modifier.weight(1f),
@@ -1568,8 +1568,11 @@ private fun PluginHomeCard(
 }
 
 @Composable
-private fun PluginIconBadge(icon: String?) {
-    val (containerColor, contentColor) = when (icon) {
+private fun PluginIconBadge(
+    pluginId: String,
+    manifest: PluginManifest?,
+) {
+    val (containerColor, contentColor) = when (manifest?.icon) {
         "ledger" -> MaterialTheme.colorScheme.primaryContainer to
             MaterialTheme.colorScheme.onPrimaryContainer
 
@@ -1592,9 +1595,9 @@ private fun PluginIconBadge(icon: String?) {
             .background(containerColor, LifeHubExpressiveShapes.badge),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            painter = painterResource(pluginIconRes(icon)),
-            contentDescription = null,
+        PluginIcon(
+            pluginId = pluginId,
+            manifest = manifest,
             tint = contentColor,
             modifier = Modifier.size(28.dp),
         )

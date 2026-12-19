@@ -176,7 +176,8 @@ class ApkPluginPackageSource(
      * 只读 APK 静态资产，用于 AI 工具 schema 等不启动插件进程的读取。
      * 没有静态元数据的旧插件返回 null，不回退到 provider。
      */
-    fun readAsset(pluginId: String, relativePath: String, limit: Int): ByteArray? {
+    override fun readAsset(pluginId: String, relativePath: String, limit: Int): ByteArray? {
+        if (limit <= 0) return null
         if (!PluginPathRules.isSafeRelativePath(relativePath)) return null
         val handle = discover()[pluginId] ?: return null
         val assetsRoot = handle.assetsRoot ?: return null

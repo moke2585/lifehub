@@ -2,6 +2,7 @@ package com.lifehub.app.plugin.zip
 
 import com.lifehub.app.plugins.testing.PluginArchiveTestBuilder
 import com.lifehub.pluginapi.HostInfo
+import com.lifehub.pluginapi.PluginArtLimits
 import java.io.File
 import java.security.KeyPair
 import org.junit.Assert.assertEquals
@@ -150,6 +151,81 @@ class PluginZipImporterTest {
 
         assertTrue(result is PluginImportResult.Failure)
         assertTrue((result as PluginImportResult.Failure).message.contains("语义不一致"))
+    }
+
+    @Test
+    fun acceptsArchiveWithValidArtFiles() {
+        val manifest = PluginArchiveTestBuilder.manifestJson(
+            art = """{"iconAsset":"art/icon.png","headerBgLight":"art/header_bg_light.png","headerBgDark":"art/header_bg_dark.png"}""",
+        )
+        val files = mapOf(
+            "manifest.json" to manifest.toByteArray(),
+            "pages/home.json" to PluginArchiveTestBuilder.pageJson().toByteArray(),
+            "art/icon.png" to ByteArray(1024) { 1 },
+            "art/header_bg_light.png" to ByteArray(4096) { 2 },
+            "art/header_bg_dark.png" to ByteArray(4096) { 3 },
+        )
+        val archive = PluginArchiveTestBuilder.archive(files = files, keyPair = keyPair)
+
+        val preview = inspect(archive)
+        val installed = importer.commit(preview)
+
+        assertTrue(installed.toString(), installed is PluginImportResult.Installed)
+        assertTrue(File(pluginsDir, "$PLUGIN_ID/art/icon.png").isFile)
+        assertTrue(File(pluginsDir, "$PLUGIN_ID/art/header_bg_light.png").isFile)
+        assertTrue(File(pluginsDir, "$PLUGIN_ID/art/header_bg_dark.png").isFile)
+    }
+
+    @Test
+    fun rejectsArchiveWithMissingArtFile() {
+        val manifest = PluginArchiveTestBuilder.manifestJson(
+            art = """{"iconAsset":"art/icon.png"}""",
+        )
+        val files = mapOf(
+            "manifest.json" to manifest.toByteArray(),
+            "pages/home.json" to PluginArchiveTestBuilder.pageJson().toByteArray(),
+        )
+        val archive = PluginArchiveTestBuilder.archive(files = files, keyPair = keyPair)
+
+        val result = importer.inspect(archive.inputStream())
+
+        assertTrue(result is PluginImportResult.Failure)
+        assertTrue((result as PluginImportResult.Failure).message.contains("缺少美术资源文件"))
+    }
+
+    @Test
+    fun rejectsArchiveWithOversizedArtFile() {
+        val manifest = PluginArchiveTestBuilder.manifestJson(
+            art = """{"headerBgLight":"art/header_bg_light.png"}""",
+        )
+        val files = mapOf(
+            "manifest.json" to manifest.toByteArray(),
+            "pages/home.json" to PluginArchiveTestBuilder.pageJson().toByteArray(),
+            "art/header_bg_light.png" to ByteArray(PluginArtLimits.MAX_ASSET_BYTES + 1),
+        )
+        val archive = PluginArchiveTestBuilder.archive(files = files, keyPair = keyPair)
+
+        val result = importer.inspect(archive.inputStream())
+
+        assertTrue(result is PluginImportResult.Failure)
+        assertTrue((result as PluginImportResult.Failure).message.contains("超过上限"))
+    }
+
+    @Test
+    fun rejectsArchiveWithUnsafeArtPath() {
+        val manifest = PluginArchiveTestBuilder.manifestJson(
+            art = """{"iconAsset":"../evil.png"}""",
+        )
+        val files = mapOf(
+            "manifest.json" to manifest.toByteArray(),
+            "pages/home.json" to PluginArchiveTestBuilder.pageJson().toByteArray(),
+        )
+        val archive = PluginArchiveTestBuilder.archive(files = files, keyPair = keyPair)
+
+        val result = importer.inspect(archive.inputStream())
+
+        assertTrue(result is PluginImportResult.Failure)
+        assertTrue((result as PluginImportResult.Failure).message.contains("不兼容"))
     }
 
     @Test

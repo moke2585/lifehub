@@ -7,6 +7,7 @@ import com.lifehub.pluginapi.PluginAction
 import com.lifehub.pluginapi.PluginAiToolLimits
 import com.lifehub.pluginapi.PluginAiToolManifestValidator
 import com.lifehub.pluginapi.PluginAiToolsFileValidator
+import com.lifehub.pluginapi.PluginArtLimits
 import com.lifehub.pluginapi.PluginHomeWidgetTypes
 import com.lifehub.pluginapi.PluginManifest
 import com.lifehub.pluginapi.PluginManifestParser
@@ -349,6 +350,40 @@ class PluginPackageValidator(
                         )
                     }
                 }
+            }
+        }
+
+        // 可选美术资源：文件必须存在，单文件与总量均不得超过宿主限额。
+        manifest.art?.let { art ->
+            var artTotalBytes = 0L
+            art.assetPaths().distinct().forEach { path ->
+                if (!PluginPathRules.isSafeAssetPath(path)) {
+                    // 不安全路径已由 manifest 校验报错，这里不再触碰磁盘。
+                    return@forEach
+                }
+                val artFile = File(dir, path)
+                if (!artFile.isFile) {
+                    report(IssueSeverity.ERROR, path, "美术资源文件不存在")
+                    return@forEach
+                }
+                if (artFile.length() > PluginArtLimits.MAX_ASSET_BYTES) {
+                    report(
+                        IssueSeverity.ERROR,
+                        path,
+                        "美术资源大小 ${artFile.length()} 字节超过上限 " +
+                            "${PluginArtLimits.MAX_ASSET_BYTES}",
+                    )
+                    return@forEach
+                }
+                artTotalBytes += artFile.length()
+            }
+            if (artTotalBytes > PluginArtLimits.MAX_TOTAL_BYTES) {
+                report(
+                    IssueSeverity.ERROR,
+                    MANIFEST_FILE,
+                    "美术资源总大小 $artTotalBytes 字节超过上限 " +
+                        "${PluginArtLimits.MAX_TOTAL_BYTES}",
+                )
             }
         }
 

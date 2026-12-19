@@ -68,6 +68,11 @@ class CompositePluginPackageSource(
     override fun open(pluginId: String, relativePath: String): InputStream? =
         owner(pluginId)?.open(pluginId, relativePath)
 
+    // 必须显式委派给所属包源：APK 来源的 readAsset 不会启动插件进程，
+    // 走默认 open 实现会破坏旧 APK 插件的只读语义。
+    override fun readAsset(pluginId: String, relativePath: String, limit: Int): ByteArray? =
+        owner(pluginId)?.readAsset(pluginId, relativePath, limit)
+
     override fun trustFor(pluginId: String): PluginPackageTrust =
         owner(pluginId)?.trustFor(pluginId) ?: PluginPackageTrust.UNTRUSTED
 

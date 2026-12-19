@@ -66,6 +66,32 @@ class PluginArchiveReaderTest {
     }
 
     @Test
+    fun tamperedArtAssetIsRejected() {
+        val keyPair = PluginArchiveTestBuilder.keyPair()
+        val originalArt = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        val files = PluginArchiveTestBuilder.validFiles() + ("art/icon.png" to originalArt)
+        val signature = PluginArchiveTestBuilder.signature(
+            pluginId = PluginArchiveTestBuilder.DEFAULT_PLUGIN_ID,
+            version = "1.0.0",
+            files = files,
+            keyPair = keyPair,
+        )
+        val tamperedArt = originalArt.copyOf().apply { this[0] = 0x00 }
+        val archive = PluginArchiveTestBuilder.zip(
+            PluginArchiveTestBuilder.DEFAULT_PLUGIN_ID,
+            files + ("art/icon.png" to tamperedArt) +
+                ("manifest.sig" to signature.toByteArray()),
+        )
+
+        val result = PluginArchiveReader.read(archive)
+
+        assertTrue(result is PluginArchiveResult.Failure)
+        assertTrue(
+            (result as PluginArchiveResult.Failure).message.contains("摘要不匹配"),
+        )
+    }
+
+    @Test
     fun signaturePayloadFromOtherFilesIsRejected() {
         val keyPair = PluginArchiveTestBuilder.keyPair()
         val files = PluginArchiveTestBuilder.validFiles()

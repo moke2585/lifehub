@@ -404,9 +404,9 @@ private fun HomeWidgetCard(
             verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    painter = painterResource(pluginIconRes(manifest?.icon)),
-                    contentDescription = null,
+                PluginIcon(
+                    pluginId = ref.descriptor.pluginId,
+                    manifest = manifest,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(LifeHubSizes.iconSmall),
                 )

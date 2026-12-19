@@ -62,6 +62,37 @@ class PluginManifestParserTest {
         assertEquals(false, widget.sensitive)
     }
 
+    @Test
+    fun parsesArtDeclaration() {
+        val manifest = parseManifest(
+            manifestJson(
+                art = """{"iconAsset":"art/icon.png","headerBgLight":"art/header_bg_light.png","headerBgDark":"art/header_bg_dark.webp"}""",
+            ),
+        )
+
+        val art = manifest.art!!
+        assertEquals("art/icon.png", art.iconAsset)
+        assertEquals("art/header_bg_light.png", art.headerBgLight)
+        assertEquals("art/header_bg_dark.webp", art.headerBgDark)
+    }
+
+    @Test
+    fun manifestWithoutArtKeepsNullArt() {
+        val manifest = parseManifest()
+
+        val art = manifest.art
+        assertTrue(art == null)
+    }
+
+    @Test
+    fun ignoresUnknownArtSubFields() {
+        val manifest = parseManifest(
+            manifestJson(art = """{"iconAsset":"art/icon.png","futureSkin":"art/skin.png"}"""),
+        )
+
+        assertEquals("art/icon.png", manifest.art?.iconAsset)
+    }
+
     private fun PluginManifest.entryPageFile(): String =
         pages.first { it.id == entryPage }.file
 }

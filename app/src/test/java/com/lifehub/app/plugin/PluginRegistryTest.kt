@@ -198,6 +198,34 @@ class PluginRegistryTest {
     }
 
     @Test
+    fun invalidArtPathIsIncompatible() = runBlocking {
+        val registry = registry(
+            sourceWith(manifest(art = """{"iconAsset":"../evil.png"}""")),
+        )
+        registry.load()
+
+        val plugin = registry.plugin(PLUGIN_ID)
+        assertEquals(PluginStatus.INCOMPATIBLE, plugin?.status)
+        assertTrue(plugin?.issues?.any { it.code == PluginIssueCode.INVALID_ART } == true)
+    }
+
+    @Test
+    fun validArtDeclarationDoesNotAffectPluginStatus() = runBlocking {
+        val registry = registry(
+            sourceWith(
+                manifest(
+                    art = """{"iconAsset":"art/icon.png","headerBgLight":"art/header_bg_light.png"}""",
+                ),
+            ),
+        )
+        registry.load()
+
+        val plugin = registry.plugin(PLUGIN_ID)
+        assertEquals(PluginStatus.INSTALLED, plugin?.status)
+        assertTrue(plugin?.issues?.toString().orEmpty(), plugin?.issues?.isEmpty() == true)
+    }
+
+    @Test
     fun duplicatePluginIdIsLoadedOnce() = runBlocking {
         val source = FakeSource(
             mapOf(
@@ -422,12 +450,14 @@ class PluginRegistryTest {
         entryPage: String = "home",
         capabilities: String = """[{"id":"storage.private","reason":"保存数据"}]""",
         fileV2: String? = null,
+        art: String? = null,
     ): String {
         val pageEntry = buildString {
             append("{\"id\":\"home\",\"title\":\"首页\",\"file\":\"pages/home.json\"")
             if (fileV2 != null) append(",\"fileV2\":\"$fileV2\"")
             append("}")
         }
+        val artField = art?.let { ""","art":$it""" }.orEmpty()
         return """
         {
           "pluginId": "$pluginId",
@@ -440,7 +470,7 @@ class PluginRegistryTest {
           "capabilities": $capabilities,
           "entryPage": "$entryPage",
           "pages": [$pageEntry],
-          "dataSchemaVersion": 1
+          "dataSchemaVersion": 1$artField
         }
         """.trimIndent()
     }

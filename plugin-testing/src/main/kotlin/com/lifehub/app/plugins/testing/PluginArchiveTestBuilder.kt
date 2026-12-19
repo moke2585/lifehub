@@ -32,7 +32,10 @@ object PluginArchiveTestBuilder {
         minHostVersion: Int = 1,
         capabilities: String = "[]",
         dataSchemaVersion: Int = 1,
-    ): String = """
+        art: String? = null,
+    ): String {
+        val artField = art?.let { ",\n          \"art\": $it" }.orEmpty()
+        return """
         {
           "pluginId": "$pluginId",
           "name": "示例 ZIP 插件",
@@ -45,9 +48,10 @@ object PluginArchiveTestBuilder {
           "capabilities": $capabilities,
           "entryPage": "home",
           "pages": [{"id":"home","title":"首页","file":"pages/home.json"}],
-          "dataSchemaVersion": $dataSchemaVersion
+          "dataSchemaVersion": $dataSchemaVersion$artField
         }
     """.trimIndent()
+    }
 
     fun pageJson(pageId: String = "home"): String = """
         {

@@ -248,4 +248,118 @@ class PluginManifestValidatorTest {
 
         assertTrue(issues.any { it.code == PluginIssueCode.INVALID_PAGE })
     }
+
+    @Test
+    fun acceptsValidArtDeclaration() {
+        val manifest = parseManifest(
+            manifestJson(
+                art = """
+                    {
+                      "iconAsset":"art/icon.png",
+                      "headerBgLight":"art/header_bg_light.png",
+                      "headerBgDark":"art/header_bg_dark.webp"
+                    }
+                """.trimIndent(),
+            ),
+        )
+
+        val issues = PluginManifestValidator.validate(manifest, host)
+
+        assertTrue(issues.toString(), issues.isEmpty())
+    }
+
+    @Test
+    fun acceptsManifestWithoutArt() {
+        val manifest = parseManifest()
+
+        val issues = PluginManifestValidator.validate(manifest, host)
+
+        assertTrue(issues.toString(), issues.isEmpty())
+    }
+
+    @Test
+    fun rejectsArtPathTraversal() {
+        val manifest = parseManifest(
+            manifestJson(art = """{"iconAsset":"../evil.png"}"""),
+        )
+
+        val issues = PluginManifestValidator.validate(manifest, host)
+
+        assertTrue(issues.any { it.code == PluginIssueCode.INVALID_ART })
+    }
+
+    @Test
+    fun rejectsArtAbsolutePath() {
+        val manifest = parseManifest(
+            manifestJson(art = """{"headerBgLight":"/sdcard/bg.png"}"""),
+        )
+
+        val issues = PluginManifestValidator.validate(manifest, host)
+
+        assertTrue(issues.any { it.code == PluginIssueCode.INVALID_ART })
+    }
+
+    @Test
+    fun rejectsArtUnsupportedExtension() {
+        val svgManifest = parseManifest(
+            manifestJson(art = """{"iconAsset":"art/icon.svg"}"""),
+        )
+        val jpgManifest = parseManifest(
+            manifestJson(art = """{"headerBgDark":"art/bg.jpg"}"""),
+        )
+
+        assertTrue(
+            PluginManifestValidator.validate(svgManifest, host)
+                .any { it.code == PluginIssueCode.INVALID_ART },
+        )
+        assertTrue(
+            PluginManifestValidator.validate(jpgManifest, host)
+                .any { it.code == PluginIssueCode.INVALID_ART },
+        )
+    }
+
+    @Test
+    fun rejectsArtUppercaseExtension() {
+        val manifest = parseManifest(
+            manifestJson(art = """{"iconAsset":"art/icon.PNG"}"""),
+        )
+
+        val issues = PluginManifestValidator.validate(manifest, host)
+
+        assertTrue(issues.any { it.code == PluginIssueCode.INVALID_ART })
+    }
+
+    @Test
+    fun rejectsBlankArtPath() {
+        val manifest = parseManifest(
+            manifestJson(art = """{"iconAsset":""}"""),
+        )
+
+        val issues = PluginManifestValidator.validate(manifest, host)
+
+        assertTrue(issues.any { it.code == PluginIssueCode.INVALID_ART })
+    }
+
+    @Test
+    fun rejectsTooLongArtPath() {
+        val longPath = "art/" + "a".repeat(117) + ".png"
+        val manifest = parseManifest(
+            manifestJson(art = """{"iconAsset":"$longPath"}"""),
+        )
+
+        val issues = PluginManifestValidator.validate(manifest, host)
+
+        assertTrue(issues.any { it.code == PluginIssueCode.INVALID_ART })
+    }
+
+    @Test
+    fun rejectsArtPathWithUnsafeCharacters() {
+        val manifest = parseManifest(
+            manifestJson(art = """{"headerBgLight":"art/我的 背景.png"}"""),
+        )
+
+        val issues = PluginManifestValidator.validate(manifest, host)
+
+        assertTrue(issues.any { it.code == PluginIssueCode.INVALID_ART })
+    }
 }

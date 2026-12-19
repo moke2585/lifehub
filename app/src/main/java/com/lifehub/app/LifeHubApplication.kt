@@ -53,6 +53,7 @@ import com.lifehub.app.plugin.SharedPreferencesPluginStateStore
 import com.lifehub.app.plugin.SharedPreferencesPluginTabPreferenceStore
 import com.lifehub.app.plugin.ZipPluginPackageSource
 import com.lifehub.app.plugin.apk.ApkPluginPackageSource
+import com.lifehub.app.plugin.art.PluginArtRepository
 import com.lifehub.app.plugin.apk.LedgerApkMigration
 import com.lifehub.app.plugin.apk.SharedPreferencesMigrationStateStore
 import com.lifehub.app.plugin.apk.TravelApkMigration
@@ -177,7 +178,28 @@ class LifeHubApplication : Application() {
             },
             quarantinedProvider = { pluginId -> pluginHealthMonitor.isQuarantined(pluginId) },
             log = { message -> AppLog.event(AppLog.Category.PLUGIN, message) },
+            onReload = { prunePluginArtCache() },
         )
+    }
+
+    /** 插件美术资源（图标与页面顶部背景）的读取、安全解码与缓存。 */
+    val pluginArtRepository: PluginArtRepository by lazy {
+        PluginArtRepository(
+            readAsset = { pluginId, path, limit ->
+                pluginPackages.readAsset(pluginId, path, limit)
+            },
+            log = { message -> AppLog.event(AppLog.Category.PLUGIN, message) },
+        )
+    }
+
+    private fun prunePluginArtCache() {
+        val ready = pluginRegistry.state.value as? PluginRegistryState.Ready ?: return
+        val versions = ready.plugins
+            .mapNotNull { descriptor ->
+                descriptor.manifest?.version?.let { version -> descriptor.pluginId to version }
+            }
+            .toMap()
+        pluginArtRepository.prune(versions)
     }
 
     val pluginSignerStore: SharedPreferencesPluginSignerStore by lazy {

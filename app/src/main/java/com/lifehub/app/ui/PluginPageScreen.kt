@@ -67,6 +67,7 @@ import com.lifehub.pluginapi.PluginApkProtocol
 import com.lifehub.pluginapi.PluginConfirmDialog
 import com.lifehub.pluginapi.PluginDataResult
 import com.lifehub.pluginapi.PluginDescriptor
+import com.lifehub.pluginapi.PluginManifest
 import com.lifehub.pluginapi.PluginNode
 import com.lifehub.pluginapi.PluginPageDocument
 import com.lifehub.pluginapi.PluginPageFields
@@ -340,7 +341,7 @@ fun PluginPageScreen(
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter,
         ) {
-            PluginPageBackdrop(pluginId = plugin.pluginId)
+            PluginPageBackdrop(pluginId = plugin.pluginId, manifest = plugin.manifest)
             Column(
                 modifier = Modifier
                     .widthIn(max = contentMaxWidth)
@@ -535,39 +536,57 @@ private const val PNG_SUFFIX = ".png"
 /**
  * 每个插件一套浅/深氛围图，只铺在页面顶部并向下淡出到表面色。
  *
+ * 优先使用 manifest.art 声明的 headerBg；未声明或加载失败时回退内置分支；
  * 正文与说明文字不再直接压在插画上：可读性由表面色保证，插画只承担品牌与分区氛围。
  */
 @Composable
-private fun PluginPageBackdrop(pluginId: String) {
+private fun PluginPageBackdrop(pluginId: String, manifest: PluginManifest?) {
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.5f
-    val artRes = when {
-        pluginId.endsWith(".ledger") ->
-            if (dark) R.drawable.plugin_bg_ledger_dark else R.drawable.plugin_bg_ledger_light
+    val artBitmap = rememberPluginHeaderArt(pluginId, manifest, dark)
+    val fallbackRes = if (artBitmap == null) {
+        when {
+            pluginId.endsWith(".ledger") ->
+                if (dark) R.drawable.plugin_bg_ledger_dark else R.drawable.plugin_bg_ledger_light
 
-        pluginId.endsWith(".memo") ->
-            if (dark) R.drawable.plugin_bg_memo_dark else R.drawable.plugin_bg_memo_light
+            pluginId.endsWith(".memo") ->
+                if (dark) R.drawable.plugin_bg_memo_dark else R.drawable.plugin_bg_memo_light
 
-        pluginId.endsWith(".travel") ->
-            if (dark) R.drawable.plugin_bg_travel_dark else R.drawable.plugin_bg_travel_light
+            pluginId.endsWith(".travel") ->
+                if (dark) R.drawable.plugin_bg_travel_dark else R.drawable.plugin_bg_travel_light
 
-        else -> null
+            else -> null
+        }
+    } else {
+        null
     }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(scheme.surface),
     ) {
-        if (artRes != null) {
-            Image(
-                painter = painterResource(artRes),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alpha = if (dark) 0.55f else 0.6f,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(260.dp),
-            )
+        if (artBitmap != null || fallbackRes != null) {
+            if (artBitmap != null) {
+                Image(
+                    bitmap = artBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alpha = if (dark) 0.55f else 0.6f,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(260.dp),
+                )
+            } else if (fallbackRes != null) {
+                Image(
+                    painter = painterResource(fallbackRes),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alpha = if (dark) 0.55f else 0.6f,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(260.dp),
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -3,6 +3,7 @@ package com.lifehub.app.plugin
 import android.content.res.AssetManager
 import com.lifehub.pluginapi.PluginDescriptor
 import com.lifehub.pluginapi.PluginPathRules
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
 
 enum class PluginPackageTrust {
@@ -27,6 +28,40 @@ interface PluginPackageSource {
     fun pluginIds(): List<String>
 
     fun open(pluginId: String, relativePath: String): InputStream?
+
+    /**
+     * 有界读取插件包内的二进制静态资产（如美术资源）。
+     *
+     * 默认实现校验路径安全后通过 [open] 读取，超过 [limit] 或读取失败返回 null。
+     * APK 插件来源需要覆写为只读已签名 APK 静态资产，避免启动插件进程。
+     */
+    fun readAsset(pluginId: String, relativePath: String, limit: Int): ByteArray? {
+        if (limit <= 0) return null
+        if (!PluginPathRules.isSafeRelativePath(pluginId) ||
+            !PluginPathRules.isSafeRelativePath(relativePath)
+        ) {
+            return null
+        }
+        return runCatching {
+            open(pluginId, relativePath)?.use { input ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                var exceeded = false
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total > limit) {
+                        exceeded = true
+                        break
+                    }
+                    output.write(buffer, 0, read)
+                }
+                if (exceeded) null else output.toByteArray()
+            }
+        }.getOrNull()
+    }
 
     fun trustFor(pluginId: String): PluginPackageTrust
 

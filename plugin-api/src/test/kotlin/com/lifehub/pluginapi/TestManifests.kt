@@ -16,9 +16,11 @@ internal fun manifestJson(
     aiTools: String = "[]",
     aiToolsFile: String? = null,
     dataSchemaVersion: Int = 1,
+    art: String? = null,
 ): String {
     val maxHostField = maxHostVersion?.let { ""","maxHostVersion":$it""" }.orEmpty()
     val aiToolsFileField = aiToolsFile?.let { ",\"aiToolsFile\":\"$it\"" }.orEmpty()
+    val artField = art?.let { ""","art":$it""" }.orEmpty()
     return """
         {
           "pluginId": "$pluginId",
@@ -34,7 +36,7 @@ internal fun manifestJson(
           "homeWidgets": $homeWidgets,
           "search": $search,
           "aiTools": $aiTools$aiToolsFileField,
-          "dataSchemaVersion": $dataSchemaVersion
+          "dataSchemaVersion": $dataSchemaVersion$artField
         }
     """.trimIndent()
 }

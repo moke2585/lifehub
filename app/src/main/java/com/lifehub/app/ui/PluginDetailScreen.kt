@@ -412,9 +412,9 @@ private fun DetailHero(descriptor: PluginDescriptor) {
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                painter = painterResource(pluginIconRes(descriptor.manifest?.icon)),
-                contentDescription = null,
+            PluginIcon(
+                pluginId = descriptor.pluginId,
+                manifest = descriptor.manifest,
                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.size(32.dp),
             )

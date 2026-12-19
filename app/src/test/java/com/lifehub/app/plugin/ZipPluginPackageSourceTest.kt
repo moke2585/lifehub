@@ -65,6 +65,44 @@ class ZipPluginPackageSourceTest {
     }
 
     @Test
+    fun readsBinaryAssetWithByteLimit() {
+        val root = temp.newFolder("plugins")
+        val pluginDir = File(root, PLUGIN_ID).apply { mkdirs() }
+        File(pluginDir, "manifest.json").writeText("{}")
+        val artDir = File(pluginDir, "art").apply { mkdirs() }
+        val bytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 1, 2, 3)
+        File(artDir, "icon.png").writeBytes(bytes)
+        val source = ZipPluginPackageSource(root)
+
+        assertEquals(
+            bytes.toList(),
+            source.readAsset(PLUGIN_ID, "art/icon.png", 1024)?.toList(),
+        )
+        // 超过字节上限返回 null
+        assertNull(source.readAsset(PLUGIN_ID, "art/icon.png", bytes.size - 1))
+        // 非法上限与路径穿越均返回 null
+        assertNull(source.readAsset(PLUGIN_ID, "art/icon.png", 0))
+        assertNull(source.readAsset(PLUGIN_ID, "art/../../secret.png", 1024))
+        assertNull(source.readAsset(PLUGIN_ID, "../secret.png", 1024))
+    }
+
+    @Test
+    fun compositeDelegatesReadAssetToOwnerSource() {
+        val owner = AssetOverrideSource(PLUGIN_ID, byteArrayOf(1, 2, 3))
+        val composite = CompositePluginPackageSource(
+            listOf(MemorySource(emptyMap(), PluginPackageTrust.APK_SIGNED), owner),
+        )
+
+        assertEquals(
+            listOf<Byte>(1, 2, 3),
+            composite.readAsset(PLUGIN_ID, "art/icon.png", 16)?.toList(),
+        )
+        assertEquals(1, owner.readAssetCalls)
+        assertEquals(0, owner.openCalls)
+        assertNull(composite.readAsset("com.example.missing", "art/icon.png", 16))
+    }
+
+    @Test
     fun compositePrefersFirstSourceAndKeepsPerPluginTrust() {
         val builtIn = MemorySource(mapOf(PLUGIN_ID to "built-in"), PluginPackageTrust.APK_SIGNED)
         val external = MemorySource(
@@ -105,4 +143,30 @@ private class MemorySource(
         plugins[pluginId]?.byteInputStream()
 
     override fun trustFor(pluginId: String): PluginPackageTrust = trust
+}
+
+/** 刻意让 readAsset 与 open 返回不同内容，用于验证组合包源不会走默认 open 实现。 */
+private class AssetOverrideSource(
+    private val pluginId: String,
+    private val assetBytes: ByteArray,
+) : PluginPackageSource {
+
+    var readAssetCalls = 0
+        private set
+    var openCalls = 0
+        private set
+
+    override fun pluginIds(): List<String> = listOf(pluginId)
+
+    override fun open(pluginId: String, relativePath: String): InputStream? {
+        openCalls++
+        return "from-open".byteInputStream()
+    }
+
+    override fun readAsset(pluginId: String, relativePath: String, limit: Int): ByteArray? {
+        readAssetCalls++
+        return assetBytes
+    }
+
+    override fun trustFor(pluginId: String): PluginPackageTrust = PluginPackageTrust.APK_PLUGIN_SIGNED
 }

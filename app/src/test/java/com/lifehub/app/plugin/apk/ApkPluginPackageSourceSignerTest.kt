@@ -1,13 +1,18 @@
 package com.lifehub.app.plugin.apk
 
 import android.content.ComponentName
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.ProviderInfo
 import android.content.pm.Signature
+import android.database.Cursor
+import android.net.Uri
 import android.os.Bundle
 import com.lifehub.pluginapi.PluginApkProtocol
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -17,6 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowContentResolver
 import org.robolectric.shadows.ShadowPackageManager
 
 /**
@@ -133,6 +139,56 @@ class ApkPluginPackageSourceSignerTest {
         assertTrue(logs.any { it.startsWith("apk_plugin_assets") })
     }
 
+    @Test
+    fun legacyPluginReadAssetReturnsNullWithoutCallingProviderOrRestricting() {
+        val context = RuntimeEnvironment.getApplication()
+        val shadow = shadowOf(context.packageManager)
+        shadow.addPackage(packageInfo(context.packageName, "shared-cert"))
+        val plugin = packageInfo(pluginPackage, "shared-cert", withMetadata = false)
+        shadow.addPackage(plugin)
+        registerDiscoveryProvider(shadow, plugin)
+
+        val provider = FakeLegacyProvider(
+            manifestJson = legacyManifestJson(
+                art = """{"iconAsset":"art/icon.png"}""",
+            ),
+        )
+        ShadowContentResolver.registerProviderInternal("$pluginPackage.provider", provider)
+
+        val logs = mutableListOf<String>()
+        val source = ApkPluginPackageSource(context, log = { logs += it })
+
+        assertEquals(listOf(pluginId), source.pluginIds())
+        val callsAfterDiscovery = provider.callCount
+
+        // 旧插件没有静态资产根目录：美术读取直接返回 null，不追加 provider 调用，也不标记受限。
+        assertNull(source.readAsset(pluginId, "art/icon.png", 512))
+        assertEquals(callsAfterDiscovery, provider.callCount)
+        assertTrue(source.launchBlocks.value.isEmpty())
+        assertFalse(logs.any { it.contains("method=${PluginApkProtocol.METHOD_PAGE}") })
+        assertFalse(logs.any { it.startsWith("apk_plugin_assets") })
+    }
+
+    private fun legacyManifestJson(art: String? = null): String {
+        val artField = art?.let { ",\"art\":$it" }.orEmpty()
+        return """
+            {
+              "pluginId": "$pluginId",
+              "name": "旧插件",
+              "version": "1.0.0",
+              "description": "无静态元数据的旧插件",
+              "publisher": "LifeHub",
+              "icon": "plugin",
+              "minHostVersion": 1,
+              "pluginSdkVersion": 1,
+              "capabilities": [],
+              "entryPage": "home",
+              "pages": [{"id":"home","title":"首页","file":"pages/home.json"}],
+              "dataSchemaVersion": 1$artField
+            }
+        """.trimIndent()
+    }
+
     private fun registerDiscoveryProvider(
         shadow: ShadowPackageManager,
         info: PackageInfo,
@@ -174,4 +230,52 @@ class ApkPluginPackageSourceSignerTest {
         info.applicationInfo = application
         return info
     }
+}
+
+/** 模拟无静态元数据的旧版 APK 插件 provider。 */
+private class FakeLegacyProvider(
+    private val manifestJson: String,
+) : ContentProvider() {
+
+    var callCount = 0
+        private set
+
+    override fun onCreate(): Boolean = true
+
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        callCount++
+        return when (method) {
+            PluginApkProtocol.METHOD_VERSION -> Bundle().apply {
+                putInt(PluginApkProtocol.KEY_VERSION, PluginApkProtocol.VERSION)
+            }
+
+            PluginApkProtocol.METHOD_MANIFEST -> Bundle().apply {
+                putBoolean(PluginApkProtocol.KEY_OK, true)
+                putString(PluginApkProtocol.KEY_JSON, manifestJson)
+            }
+
+            else -> null
+        }
+    }
+
+    override fun query(
+        uri: Uri,
+        projection: Array<out String>?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+        sortOrder: String?,
+    ): Cursor? = null
+
+    override fun getType(uri: Uri): String? = null
+
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+
+    override fun update(
+        uri: Uri,
+        values: ContentValues?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+    ): Int = 0
 }

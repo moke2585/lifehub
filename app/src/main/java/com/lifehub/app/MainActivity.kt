@@ -19,6 +19,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import com.lifehub.app.core.AppLog
+import com.lifehub.app.plugin.art.LocalPluginArtRepository
 import com.lifehub.app.ui.LifeHubApp
 import com.lifehub.app.ui.theme.LifeHubTheme
 import com.lifehub.app.ui.theme.LocalReduceMotion
@@ -33,8 +34,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         AppLog.event(AppLog.Category.STARTUP, "main_activity_created")
+        val app = application as LifeHubApplication
         setContent {
             val context = LocalContext.current
+            val artRepository = remember { app.pluginArtRepository }
             val themeStore = remember { ThemePreferenceStore(context) }
             val darkTheme = when (themeStore.mode) {
                 ThemeMode.DARK -> true
@@ -73,6 +76,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalThemePreferenceStore provides themeStore,
                     LocalReduceMotion provides reduceMotion,
+                    LocalPluginArtRepository provides artRepository,
                 ) {
                     LifeHubApp()
                 }

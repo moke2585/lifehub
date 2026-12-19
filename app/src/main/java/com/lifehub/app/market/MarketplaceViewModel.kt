@@ -202,6 +202,7 @@ class MarketplaceViewModel(application: Application) : AndroidViewModel(applicat
             val result = withContext(Dispatchers.IO) { installer.commitZip(preview) }
             result.fold(
                 onSuccess = { installed ->
+                    app.pluginArtRepository.invalidate(installed.pluginId)
                     registry.reload()
                     if (registry.plugin(installed.pluginId)?.status == PluginStatus.UNINSTALLED) {
                         registry.reinstall(installed.pluginId)

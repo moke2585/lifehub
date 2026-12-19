@@ -36,6 +36,8 @@ data class PluginManifest(
     /** 相对 assets 根的 ai_tools.json 路径；[aiTools] 非空时必填。 */
     val aiToolsFile: String? = null,
     val dataSchemaVersion: Int = 1,
+    /** 可选美术资源（图标与页面顶部背景）；缺失时宿主使用内置美术。 */
+    val art: PluginArt? = null,
 )
 
 @Serializable

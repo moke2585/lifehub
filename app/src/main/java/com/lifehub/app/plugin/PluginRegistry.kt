@@ -55,6 +55,8 @@ class PluginRegistry(
     private val quarantinedProvider: (String) -> Boolean = { false },
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val log: (String) -> Unit = {},
+    /** 重新发现插件完成后的回调（如清理已卸载/升级插件的资源缓存）。 */
+    private val onReload: () -> Unit = {},
 ) {
     private val _state = MutableStateFlow<PluginRegistryState>(PluginRegistryState.Loading)
     val state: StateFlow<PluginRegistryState> = _state.asStateFlow()
@@ -102,6 +104,7 @@ class PluginRegistry(
     suspend fun reload() {
         loaded = false
         load()
+        runCatching { onReload() }
     }
 
     @Synchronized

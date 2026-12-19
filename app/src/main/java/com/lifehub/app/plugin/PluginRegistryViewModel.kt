@@ -93,6 +93,7 @@ class PluginRegistryViewModel(application: Application) : AndroidViewModel(appli
             _importState.value = PluginImportUiState.Importing
             when (val result = withContext(Dispatchers.IO) { importer.commit(preview) }) {
                 is PluginImportResult.Installed -> {
+                    app.pluginArtRepository.invalidate(result.pluginId)
                     registry.reload()
                     // 重新导入已卸载的插件等同于安装，恢复为“未启用”而不是继续留在卸载状态。
                     if (registry.plugin(result.pluginId)?.status == PluginStatus.UNINSTALLED) {
@@ -159,6 +160,7 @@ class PluginRegistryViewModel(application: Application) : AndroidViewModel(appli
         grants.revokeAll(pluginId)
         aiToolGrants.revokeAll(pluginId)
         health.clear(pluginId)
+        app.pluginArtRepository.invalidate(pluginId)
         if (descriptor.source == PluginSource.EXTERNAL_APK) {
             // APK 插件由系统包管理器卸载；卸载后市场刷新即可看到未安装。
             app.apkPluginSource.requestUninstall(pluginId)
@@ -169,6 +171,7 @@ class PluginRegistryViewModel(application: Application) : AndroidViewModel(appli
 
     fun reinstallPlugin(pluginId: String) {
         health.clear(pluginId)
+        app.pluginArtRepository.invalidate(pluginId)
         registry.reinstall(pluginId)
     }
 
@@ -182,7 +185,10 @@ class PluginRegistryViewModel(application: Application) : AndroidViewModel(appli
         runCatching {
             app.pluginStorageFactory.forPlugin(pluginId, dataSchemaVersion).clear()
         }.fold(
-            onSuccess = { "已删除插件数据" },
+            onSuccess = {
+                app.pluginArtRepository.invalidate(pluginId)
+                "已删除插件数据"
+            },
             onFailure = { error -> "删除失败：${error.message ?: "未知错误"}" },
         )
     }

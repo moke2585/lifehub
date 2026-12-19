@@ -500,9 +500,9 @@ private fun PluginResultRow(
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            painter = painterResource(pluginIconRes(descriptor.manifest?.icon)),
-            contentDescription = null,
+        PluginIcon(
+            pluginId = descriptor.pluginId,
+            manifest = descriptor.manifest,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(22.dp),
         )

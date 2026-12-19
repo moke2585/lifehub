@@ -2,6 +2,7 @@ package com.lifehub.devharness
 
 import com.lifehub.app.plugins.testing.PluginArchiveTestBuilder
 import com.lifehub.pluginapi.HostInfo
+import com.lifehub.pluginapi.PluginArtLimits
 import com.lifehub.pluginapi.PluginManifestParser
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -231,6 +232,108 @@ class PluginPackageValidatorTest {
         assertTrue(report.errors.any { it.message.contains("语义不一致") })
     }
 
+    @Test
+    fun validArtFilesPass() {
+        val root = tempRoot()
+        writeArtPackage(root)
+
+        val report = validator.validate(root)
+
+        assertTrue(report.errors.toString(), report.errors.isEmpty())
+    }
+
+    @Test
+    fun missingArtFileIsReported() {
+        val root = tempRoot()
+        writeArtPackage(root, includeIcon = false)
+
+        val report = validator.validate(root)
+
+        assertTrue(report.errors.any { it.message.contains("美术资源文件不存在") })
+    }
+
+    @Test
+    fun oversizedArtFileIsReported() {
+        val root = tempRoot()
+        writeArtPackage(root, iconSize = PluginArtLimits.MAX_ASSET_BYTES + 1)
+
+        val report = validator.validate(root)
+
+        assertTrue(report.errors.any { it.message.contains("超过上限") })
+    }
+
+    @Test
+    fun unsafeArtPathIsReported() {
+        val root = tempRoot()
+        val dir = File(root, PLUGIN_ID)
+        assertTrue(dir.mkdirs())
+        File(dir, "manifest.json").writeText(
+            manifestJson(art = """{"iconAsset":"../evil.png"}"""),
+        )
+        val pages = File(dir, "pages")
+        assertTrue(pages.mkdirs())
+        File(pages, "home.json").writeText(pageJson())
+
+        val report = validator.validate(root)
+
+        assertTrue(report.errors.any { it.message.contains("INVALID_ART") })
+    }
+
+    @Test
+    fun signedArchiveWithMissingArtIsReported() {
+        val files = mapOf(
+            "manifest.json" to PluginArchiveTestBuilder.manifestJson(
+                art = """{"iconAsset":"art/icon.png"}""",
+            ).toByteArray(),
+            "pages/home.json" to PluginArchiveTestBuilder.pageJson().toByteArray(),
+        )
+        val file = File(tempRoot(), "missing-art.lhplugin")
+        file.writeBytes(PluginArchiveTestBuilder.archive(files = files))
+
+        val report = validator.validate(file)
+
+        assertEquals(1, report.packages.size)
+        assertTrue(report.errors.any { it.message.contains("美术资源文件不存在") })
+    }
+
+    @Test
+    fun signedArchiveWithValidArtPasses() {
+        val files = mapOf(
+            "manifest.json" to PluginArchiveTestBuilder.manifestJson(
+                art = """{"iconAsset":"art/icon.png"}""",
+            ).toByteArray(),
+            "pages/home.json" to PluginArchiveTestBuilder.pageJson().toByteArray(),
+            "art/icon.png" to ByteArray(1024) { 1 },
+        )
+        val file = File(tempRoot(), "with-art.lhplugin")
+        file.writeBytes(PluginArchiveTestBuilder.archive(files = files))
+
+        val report = validator.validate(file)
+
+        assertEquals(1, report.packages.size)
+        assertTrue(report.errors.toString(), report.errors.isEmpty())
+    }
+
+    private fun writeArtPackage(
+        root: File,
+        includeIcon: Boolean = true,
+        iconSize: Int = 1024,
+    ) {
+        val dir = File(root, PLUGIN_ID)
+        assertTrue(dir.mkdirs())
+        File(dir, "manifest.json").writeText(
+            manifestJson(art = """{"iconAsset":"art/icon.png"}"""),
+        )
+        val pages = File(dir, "pages")
+        assertTrue(pages.mkdirs())
+        File(pages, "home.json").writeText(pageJson())
+        if (includeIcon) {
+            val art = File(dir, "art")
+            assertTrue(art.mkdirs())
+            File(art, "icon.png").writeBytes(ByteArray(iconSize) { 1 })
+        }
+    }
+
     private fun tempRoot(): File =
         Files.createTempDirectory("dev-harness-test").toFile().also { tempDirs += it }
 
@@ -276,7 +379,10 @@ class PluginPackageValidatorTest {
     private fun manifestJson(
         capabilities: String = "[]",
         pages: String = """[{"id":"home","title":"首页","file":"pages/home.json"}]""",
-    ): String = """
+        art: String? = null,
+    ): String {
+        val artField = art?.let { ",\n          \"art\": $it" }.orEmpty()
+        return """
         {
           "pluginId": "$PLUGIN_ID",
           "name": "模板插件",
@@ -289,9 +395,10 @@ class PluginPackageValidatorTest {
           "capabilities": $capabilities,
           "entryPage": "home",
           "pages": $pages,
-          "dataSchemaVersion": 1
+          "dataSchemaVersion": 1$artField
         }
     """.trimIndent()
+    }
 
     private fun pageJson(
         schemaVersion: Int = 1,

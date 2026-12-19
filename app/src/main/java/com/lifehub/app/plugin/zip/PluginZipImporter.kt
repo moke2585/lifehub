@@ -5,6 +5,7 @@ import com.lifehub.app.plugin.runtime.archive.PluginArchiveResult
 import com.lifehub.app.plugin.runtime.version.PluginVersion
 import com.lifehub.pluginapi.HostInfo
 import com.lifehub.pluginapi.PluginCapability
+import com.lifehub.pluginapi.PluginArtLimits
 import com.lifehub.pluginapi.PluginManifest
 import com.lifehub.pluginapi.PluginManifestParser
 import com.lifehub.pluginapi.PluginManifestValidator
@@ -100,6 +101,7 @@ class PluginZipImporter(
                 )
             }
             validatePages(manifest, content.files)?.let { message -> return fail(message) }
+            validateArt(manifest, content.files)?.let { message -> return fail(message) }
 
             if (manifest.pluginId in builtInPluginIds()) {
                 return fail("插件 ID ${manifest.pluginId} 与内置插件冲突，无法导入")
@@ -231,6 +233,28 @@ class PluginZipImporter(
                 return "页面 ${page.id} 的 file 与 fileV2 语义不一致："
                     .plus(contractDifference(v1, v2))
             }
+        }
+        return null
+    }
+
+    /** 校验可选美术资源：声明的文件必须存在、单文件与总量均不超限。 */
+    private fun validateArt(
+        manifest: PluginManifest,
+        files: Map<String, ByteArray>,
+    ): String? {
+        val art = manifest.art ?: return null
+        // 相同路径可能同时用于浅/深色背景，按路径去重后分别计数。
+        var totalBytes = 0L
+        art.assetPaths().distinct().forEach { path ->
+            val bytes = files[path]
+                ?: return "缺少美术资源文件：$path"
+            if (bytes.size > PluginArtLimits.MAX_ASSET_BYTES) {
+                return "美术资源 $path 大小 ${bytes.size} 字节超过上限 ${PluginArtLimits.MAX_ASSET_BYTES}"
+            }
+            totalBytes += bytes.size
+        }
+        if (totalBytes > PluginArtLimits.MAX_TOTAL_BYTES) {
+            return "美术资源总大小 $totalBytes 字节超过上限 ${PluginArtLimits.MAX_TOTAL_BYTES}"
         }
         return null
     }

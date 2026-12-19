@@ -71,6 +71,8 @@ object PluginManifestValidator {
             report(PluginIssueCode.INVALID_DATA_SCHEMA, "dataSchemaVersion 必须大于 0")
         }
 
+        validateArt(manifest.art) { code, message -> report(code, message) }
+
         if (manifest.pages.isEmpty()) {
             report(PluginIssueCode.UNKNOWN_ENTRY_PAGE, "插件未声明任何页面")
         }
@@ -229,5 +231,32 @@ object PluginManifestValidator {
         }
 
         return issues
+    }
+
+    /**
+     * 校验美术资源声明：非空、路径安全（相对、无穿越、字符集与长度受限）、仅允许小写 `.png` / `.webp`。
+     * 文件是否存在、字节数与图片尺寸由包校验/运行时解码阶段检查。
+     */
+    private fun validateArt(art: PluginArt?, report: (PluginIssueCode, String) -> Unit) {
+        if (art == null) return
+        val fields = listOf(
+            "art.iconAsset" to art.iconAsset,
+            "art.headerBgLight" to art.headerBgLight,
+            "art.headerBgDark" to art.headerBgDark,
+        )
+        fields.forEach { (label, path) ->
+            if (path == null) return@forEach
+            if (path.isBlank()) {
+                report(PluginIssueCode.INVALID_ART, "$label 不能为空字符串")
+            } else if (!PluginPathRules.isSafeAssetPath(path)) {
+                report(
+                    PluginIssueCode.INVALID_ART,
+                    "$label 路径不合法（需为相对插件资产根目录的安全路径，且不超过 " +
+                        "${PluginArtLimits.MAX_PATH_LENGTH} 个字符）：$path",
+                )
+            } else if (!PluginArtLimits.hasAllowedExtension(path)) {
+                report(PluginIssueCode.INVALID_ART, "$label 仅支持 .png 或 .webp：$path")
+            }
+        }
     }
 }
