@@ -1,0 +1,116 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.lifehub",
+    "module": "dev-harness",
+    "version": "1.5.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.11.1"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.1.21"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "dev-harness-1.5.0.jar",
+          "url": "dev-harness-1.5.0.jar",
+          "size": 38814,
+          "sha512": "8c4e84a1178357ca5ae617161e5da4f4a56d909206a2496c56bf84d7744d27af5d76c0c8f3934000f010dc748b969ee63c71e53aa42ecda54375ad2fc8c52b02",
+          "sha256": "4e57c2cf9e4fdd89b07deb03c279ff4d5e819f97f0db2a73440ddcf6deeb2c0a",
+          "sha1": "1876f29e9683c74d579e27a2c30b67be93c1d1d0",
+          "md5": "452d7200fddd6d28706ec99ade8368fe"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "com.lifehub",
+          "module": "plugin-api",
+          "version": {
+            "requires": "1.5.0"
+          }
+        },
+        {
+          "group": "com.lifehub",
+          "module": "plugin-runtime",
+          "version": {
+            "requires": "1.5.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.1.21"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "dev-harness-1.5.0.jar",
+          "url": "dev-harness-1.5.0.jar",
+          "size": 38814,
+          "sha512": "8c4e84a1178357ca5ae617161e5da4f4a56d909206a2496c56bf84d7744d27af5d76c0c8f3934000f010dc748b969ee63c71e53aa42ecda54375ad2fc8c52b02",
+          "sha256": "4e57c2cf9e4fdd89b07deb03c279ff4d5e819f97f0db2a73440ddcf6deeb2c0a",
+          "sha1": "1876f29e9683c74d579e27a2c30b67be93c1d1d0",
+          "md5": "452d7200fddd6d28706ec99ade8368fe"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "dev-harness-1.5.0-sources.jar",
+          "url": "dev-harness-1.5.0-sources.jar",
+          "size": 8152,
+          "sha512": "4e9fb1bfae47bb7cf6955f3a5053890fc76da5df8feeaac125c6f50dbc0aa376585c11ceff442076e63363f2bc7726c9b54b407314d80394c6d6c43a71f4b795",
+          "sha256": "746ad18b96b120d5915a8005d97a53c51c6660966531d7a72876be63e9cdca3c",
+          "sha1": "c1787bcd58f812f7884cdb012ec881c66ea3ff5a",
+          "md5": "91570d95def54c759824abc2a71a463b"
+        }
+      ]
+    }
+  ]
+}
