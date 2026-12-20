@@ -60,7 +60,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -75,7 +74,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -84,7 +82,6 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -166,8 +163,11 @@ import com.lifehub.app.R
 import com.lifehub.app.ui.theme.LifeHubElevation
 import com.lifehub.app.ui.theme.LifeHubExpressiveShapes
 import com.lifehub.app.ui.theme.LifeHubMotion
+import com.lifehub.app.ui.theme.LifeHubPrimaryButton
+import com.lifehub.app.ui.theme.LifeHubProgressBar
 import com.lifehub.app.ui.theme.LifeHubSizes
 import com.lifehub.app.ui.theme.LifeHubSpacing
+import com.lifehub.app.ui.theme.LifeHubSwitch
 import com.lifehub.app.ui.theme.LifeHubTheme
 import com.lifehub.app.ui.theme.LifeHubType
 import com.lifehub.app.ui.theme.LocalLifeHubChartColors
@@ -625,7 +625,7 @@ private fun RenderNode(
                     Text(node.label)
                 }
             } else {
-                Button(
+                LifeHubPrimaryButton(
                     onClick = { onTrigger(node.action) },
                     modifier = buttonModifier,
                     enabled = node.enabled,
@@ -1143,14 +1143,11 @@ private fun MetricTile(
                     )
                 }
             } ?: metric.ratio?.let { ratio ->
-                LinearProgressIndicator(
+                LifeHubProgressBar(
                     progress = { ratio.coerceIn(0f, 1f) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(CircleShape),
+                    modifier = Modifier.fillMaxWidth(),
                     color = metric.tone.metricColor(),
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    height = 6.dp,
                 )
             }
         }
@@ -1849,7 +1846,7 @@ private fun PluginActionButtonView(
             Text(label)
         }
     } else {
-        Button(
+        LifeHubPrimaryButton(
             onClick = onClick,
             modifier = buttonModifier,
             enabled = enabled,
@@ -3450,7 +3447,7 @@ private fun PluginRecordListView(
                 } else {
                     node.emptyActionLabel?.takeIf { it.isNotBlank() }?.let { label ->
                         node.emptyAction?.let { action ->
-                            Button(onClick = { onTrigger(action) }) {
+                            LifeHubPrimaryButton(onClick = { onTrigger(action) }) {
                                 Text(label)
                             }
                         }
@@ -4272,7 +4269,7 @@ private fun PluginCardListView(
                 } else {
                     node.emptyActionLabel?.takeIf { it.isNotBlank() }?.let { label ->
                         node.emptyAction?.let { action ->
-                            Button(onClick = { onTrigger(action) }) { Text(label) }
+                            LifeHubPrimaryButton(onClick = { onTrigger(action) }) { Text(label) }
                         }
                     }
                 }
@@ -4427,13 +4424,14 @@ private fun PluginCardItem(
                     val progressText = item.progressLabel.ifBlank {
                         "已用 ${(progress * 100).roundToInt()}%"
                     }
-                    LinearProgressIndicator(
+                    LifeHubProgressBar(
                         progress = { progress.coerceIn(0f, 1f) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .semantics {
                                 contentDescription = "${item.title} $progressText"
                             },
+                        height = 6.dp,
                     )
                     if (item.progressLabel.isNotBlank()) {
                         Text(
@@ -4513,7 +4511,7 @@ private fun PluginSwitchField(
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.bodyLarge,
         )
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        LifeHubSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -4647,10 +4645,11 @@ private fun PluginProgressView(node: PluginNode.Progress) {
                 )
             }
         }
-        LinearProgressIndicator(
+        LifeHubProgressBar(
             progress = { node.value.coerceIn(0f, 1f) },
             modifier = Modifier.fillMaxWidth(),
             color = node.tone.metricColor(),
+            height = 8.dp,
         )
     }
 }

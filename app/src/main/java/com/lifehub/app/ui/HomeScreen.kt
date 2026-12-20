@@ -33,7 +33,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -53,7 +52,6 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
@@ -112,6 +110,8 @@ import com.lifehub.app.ui.theme.LifeHubSizes
 import com.lifehub.app.ui.theme.LifeHubSpacing
 import com.lifehub.app.ui.theme.LifeHubExpressiveShapes
 import com.lifehub.app.ui.theme.LifeHubMotion
+import com.lifehub.app.ui.theme.LifeHubPrimaryButton
+import com.lifehub.app.ui.theme.LifeHubSwitch
 import com.lifehub.app.ui.theme.LifeHubTheme
 import com.lifehub.app.ui.theme.LocalReduceMotion
 import com.lifehub.app.ui.theme.LocalThemePreferenceStore
@@ -415,7 +415,7 @@ internal fun AppUpdateAvailableDialog(
             }
         },
         confirmButton = {
-            Button(onClick = onUpdate) {
+            LifeHubPrimaryButton(onClick = onUpdate) {
                 Text(stringResource(R.string.update_now))
             }
         },
@@ -689,7 +689,7 @@ private fun AppearanceToggleRow(
             )
         }
         Spacer(modifier = Modifier.width(LifeHubSpacing.md))
-        Switch(
+        LifeHubSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
         )
@@ -1665,7 +1665,7 @@ private fun PluginPrimaryAction(
             Text(stringResource(R.string.home_action_reinstall))
         }
 
-        descriptor.canToggle && descriptor.status != PluginStatus.ENABLED -> Button(
+        descriptor.canToggle && descriptor.status != PluginStatus.ENABLED -> LifeHubPrimaryButton(
             onClick = onEnable,
             modifier = buttonModifier,
             interactionSource = interactionSource,

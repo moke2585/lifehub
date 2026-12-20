@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,6 +15,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.lifehub.app.R
+import com.lifehub.app.ui.theme.LifeHubArtBadge
+import com.lifehub.app.ui.theme.LifeHubPrimaryButton
 
 @Composable
 fun ErrorScreen(
@@ -31,6 +32,8 @@ fun ErrorScreen(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        LifeHubArtBadge(art = R.drawable.illustration_error, size = 120.dp)
+        Spacer(modifier = Modifier.height(16.dp))
         Text(
             text = title,
             style = MaterialTheme.typography.headlineSmall,
@@ -43,7 +46,7 @@ fun ErrorScreen(
             textAlign = TextAlign.Center,
         )
         Spacer(modifier = Modifier.height(24.dp))
-        Button(onClick = onBack) {
+        LifeHubPrimaryButton(onClick = onBack) {
             Text(stringResource(R.string.error_back))
         }
     }

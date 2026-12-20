@@ -16,7 +16,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -29,7 +28,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -50,7 +48,9 @@ import androidx.compose.ui.unit.dp
 import com.lifehub.app.R
 import com.lifehub.app.ui.theme.LifeHubContentWidth
 import com.lifehub.app.ui.theme.LifeHubElevation
+import com.lifehub.app.ui.theme.LifeHubPrimaryButton
 import com.lifehub.app.ui.theme.LifeHubSpacing
+import com.lifehub.app.ui.theme.LifeHubSwitch
 import com.lifehub.pluginapi.PluginCapability
 import com.lifehub.pluginapi.PluginDescriptor
 import com.lifehub.pluginapi.PluginIssueCode
@@ -145,7 +145,7 @@ fun PluginDetailScreen(
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.md)) {
                     if (descriptor.status == PluginStatus.UNINSTALLED) {
-                        Button(
+                        LifeHubPrimaryButton(
                             onClick = onReinstall,
                             modifier = Modifier.weight(1f),
                         ) {
@@ -153,7 +153,7 @@ fun PluginDetailScreen(
                         }
                     } else {
                         if (descriptor.isOpenable) {
-                            Button(
+                            LifeHubPrimaryButton(
                                 onClick = onOpenPage,
                                 modifier = Modifier.weight(1f),
                             ) {
@@ -163,7 +163,7 @@ fun PluginDetailScreen(
                         if (descriptor.canToggle) {
                             val enabling = descriptor.status != PluginStatus.ENABLED
                             if (enabling) {
-                                Button(
+                                LifeHubPrimaryButton(
                                     onClick = { onToggle(true) },
                                     modifier = Modifier.weight(1f),
                                 ) {
@@ -306,7 +306,7 @@ fun PluginDetailScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Switch(
+                        LifeHubSwitch(
                             checked = standalone,
                             onCheckedChange = onStandaloneChange,
                         )

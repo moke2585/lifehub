@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,7 +41,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -76,6 +74,7 @@ import com.lifehub.app.ai.AiWireFormat
 import com.lifehub.app.ui.theme.LifeHubContentWidth
 import com.lifehub.app.ui.theme.LifeHubSizes
 import com.lifehub.app.ui.theme.LifeHubSpacing
+import com.lifehub.app.ui.theme.LifeHubSwitch
 import com.lifehub.app.ui.theme.staggeredAppearance
 import com.lifehub.pluginapi.PluginAiToolRiskLevels
 import kotlinx.coroutines.launch
@@ -324,7 +323,7 @@ private fun AssistantHeroCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(checked = enabled, onCheckedChange = onEnabledChange)
+            LifeHubSwitch(checked = enabled, onCheckedChange = onEnabledChange)
         }
     }
 }
@@ -864,7 +863,7 @@ private fun PluginAiGroupCard(
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f),
                 )
-                Switch(
+                LifeHubSwitch(
                     checked = group.enabled,
                     onCheckedChange = onPluginToggle,
                 )
@@ -910,7 +909,7 @@ private fun ToolGrantRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            Switch(
+            LifeHubSwitch(
                 checked = tool.granted,
                 onCheckedChange = { granted -> onToggle(tool.name, granted) },
             )

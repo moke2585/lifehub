@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -17,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import com.lifehub.app.R
 import com.lifehub.app.plugin.PluginImportUiState
 import com.lifehub.app.plugin.zip.PluginImportPreview
+import com.lifehub.app.ui.theme.LifeHubLoadingBar
 
 @Composable
 fun PluginImportDialogs(
@@ -79,7 +79,7 @@ private fun ImportProgressDialog(title: String) {
         onDismissRequest = {},
         title = { Text(title) },
         text = {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            LifeHubLoadingBar(modifier = Modifier.fillMaxWidth())
         },
         confirmButton = {},
     )

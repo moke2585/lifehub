@@ -22,7 +22,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,9 +29,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -57,8 +54,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lifehub.app.R
 import com.lifehub.app.ui.theme.LifeHubElevation
+import com.lifehub.app.ui.theme.LifeHubPrimaryButton
+import com.lifehub.app.ui.theme.LifeHubProgressBar
 import com.lifehub.app.ui.theme.LifeHubSizes
 import com.lifehub.app.ui.theme.LifeHubSpacing
+import com.lifehub.app.ui.theme.LifeHubSwitch
 import com.lifehub.app.ui.theme.LifeHubType
 import com.lifehub.app.ui.theme.LocalLifeHubSemanticColors
 import com.lifehub.app.ui.theme.pressScale
@@ -292,7 +292,7 @@ internal fun HomeWidgetEditorDialog(
                                     contentDescription = stringResource(R.string.home_widget_move_down),
                                 )
                             }
-                            Switch(
+                            LifeHubSwitch(
                                 checked = ref.key !in hidden,
                                 onCheckedChange = { visible -> onToggle(ref.key, visible) },
                                 enabled = ref.key !in hidden ||
@@ -595,14 +595,11 @@ private fun HomeWidgetProgress(
             PluginDataTone.POSITIVE -> semanticColors.positive
             PluginDataTone.NEUTRAL -> MaterialTheme.colorScheme.primary
         }
-        LinearProgressIndicator(
+        LifeHubProgressBar(
             progress = { ratio.coerceIn(0f, 1f) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .clip(CircleShape),
+            modifier = Modifier.fillMaxWidth(),
             color = color,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+            height = 8.dp,
         )
     }
     data.metrics.getOrNull(1)?.let { secondary ->
@@ -686,7 +683,7 @@ private fun HomeWidgetQuickActions(
     val quickCreate = manifest?.quickCreate
     Row(horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm)) {
         if (quickCreate != null) {
-            Button(
+            LifeHubPrimaryButton(
                 onClick = { onOpenPage(quickCreate.pageId, emptyMap()) },
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(horizontal = LifeHubSpacing.sm),

@@ -49,7 +49,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -100,6 +99,7 @@ import com.lifehub.app.ai.AiAssistantViewModel
 import com.lifehub.app.ai.AiToolChip
 import com.lifehub.app.ui.theme.LifeHubContentWidth
 import com.lifehub.app.ui.theme.LifeHubMotion
+import com.lifehub.app.ui.theme.LifeHubPrimaryButton
 import com.lifehub.app.ui.theme.LifeHubSpacing
 import com.lifehub.app.ui.theme.LocalReduceMotion
 import com.lifehub.app.ui.theme.staggeredAppearance
@@ -998,7 +998,7 @@ private fun ConfirmationCard(
                 ) {
                     Text(stringResource(R.string.ai_confirm_cancel))
                 }
-                Button(
+                LifeHubPrimaryButton(
                     onClick = { onConfirm(message.confirmationId) },
                     enabled = enabled,
                 ) {

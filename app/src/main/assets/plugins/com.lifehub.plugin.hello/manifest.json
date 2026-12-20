@@ -5,6 +5,11 @@
   "description": "用于验证插件注册表、状态持久化与页面路由的内置示例。",
   "publisher": "LifeHub",
   "icon": "hello",
+  "art": {
+    "iconAsset": "art/icon.png",
+    "headerBgLight": "art/header_bg_light.webp",
+    "headerBgDark": "art/header_bg_dark.webp"
+  },
   "minHostVersion": 1,
   "pluginSdkVersion": 1,
   "capabilities": [

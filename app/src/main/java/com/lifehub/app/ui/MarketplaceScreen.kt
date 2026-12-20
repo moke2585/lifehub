@@ -25,7 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -33,7 +32,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -66,7 +64,10 @@ import com.lifehub.app.market.MarketplaceViewModel
 import com.lifehub.app.market.index.PluginIndexSource
 import com.lifehub.app.market.install.VerifiedApk
 import com.lifehub.app.plugin.runtime.index.IndexedPlugin
+import com.lifehub.app.ui.theme.LifeHubArtBadge
 import com.lifehub.app.ui.theme.LifeHubContentWidth
+import com.lifehub.app.ui.theme.LifeHubLoadingBar
+import com.lifehub.app.ui.theme.LifeHubPrimaryButton
 import com.lifehub.app.ui.theme.LifeHubSpacing
 import com.lifehub.app.ui.theme.pressScale
 import com.lifehub.app.ui.theme.staggeredAppearance
@@ -209,12 +210,7 @@ private fun MarketplaceScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.padding(horizontal = LifeHubSpacing.xl),
                     ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_market),
-                            contentDescription = null,
-                            modifier = Modifier.size(64.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        LifeHubArtBadge(art = R.drawable.illustration_market, size = 124.dp)
                         Spacer(modifier = Modifier.size(LifeHubSpacing.md))
                         Text(
                             text = stringResource(R.string.market_empty_title),
@@ -423,7 +419,7 @@ private fun MarketEntryCard(
                             Text(stringResource(R.string.market_update))
                         }
                     } else {
-                        Button(onClick = onInstall) {
+                        LifeHubPrimaryButton(onClick = onInstall) {
                             Text(stringResource(R.string.market_install))
                         }
                     }
@@ -567,7 +563,7 @@ private fun MarketplaceDetailScreen(
             }
 
             if (entry.canInstall) {
-                Button(
+                LifeHubPrimaryButton(
                     onClick = onInstall,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -672,7 +668,7 @@ private fun MarketplaceDialogs(
             title = { Text(stringResource(R.string.market_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.md)) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    LifeHubLoadingBar(modifier = Modifier.fillMaxWidth())
                     Text(
                         text = stringResource(
                             if (operation.phase == MarketPhase.INSTALLING) {
