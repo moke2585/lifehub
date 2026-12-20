@@ -23,8 +23,8 @@ val hasReleaseSigning = listOf(
     releaseKeyPassword,
 ).all { !it.isNullOrBlank() }
 
-val appVersionCode = 13
-val appVersionName = "1.5.0"
+val appVersionCode = 14
+val appVersionName = "1.5.1"
 val pluginIndexBaseUrl = providers.gradleProperty("lifehub.indexBaseUrl")
     .getOrElse("https://raw.githubusercontent.com/moke2585/lifehub-plugin-index/main")
 val requireReleaseSigning = providers.gradleProperty("lifehubRequireReleaseSigning")
