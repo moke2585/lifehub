@@ -1,5 +1,6 @@
 package com.lifehub.app.ui
 
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +76,44 @@ class AiMarkdownTest {
         assertTrue(
             paragraph.text.getLinkAnnotations(0, paragraph.text.length).isEmpty(),
         )
+    }
+
+    @Test
+    fun parsesTableWithHeaderAndRows() {
+        val table = parseAiMarkdown("| 名称 | 金额 |\n| --- | ---: |\n| 午餐 | 18 |\n| 公交 | 3 |")
+            .single() as AiMarkdownBlock.Table
+
+        assertEquals(listOf("名称", "金额"), table.header.map { it.text })
+        assertEquals(
+            listOf(listOf("午餐", "18"), listOf("公交", "3")),
+            table.rows.map { row -> row.map { it.text } },
+        )
+    }
+
+    @Test
+    fun tableRowWithoutSeparatorStaysParagraph() {
+        val paragraph = parseAiMarkdown("| a | b |\n| c | d |")
+            .single() as AiMarkdownBlock.Paragraph
+
+        assertEquals("| a | b |\n| c | d |", paragraph.text.text)
+    }
+
+    @Test
+    fun mergesConsecutiveQuoteLines() {
+        val blocks = parseAiMarkdown("> 第一行\n> 第二行\n\n正文")
+
+        assertEquals("第一行\n第二行", (blocks[0] as AiMarkdownBlock.Quote).text.text)
+        assertEquals("正文", (blocks[1] as AiMarkdownBlock.Paragraph).text.text)
+    }
+
+    @Test
+    fun linksBareUrlsAndKeepsTrailingPunctuation() {
+        val paragraph = parseAiMarkdown("详见 https://example.com/doc。")
+            .single() as AiMarkdownBlock.Paragraph
+
+        assertEquals("详见 https://example.com/doc。", paragraph.text.text)
+        val link = paragraph.text.getLinkAnnotations(0, paragraph.text.length).single().item
+        assertEquals("https://example.com/doc", (link as LinkAnnotation.Url).url)
     }
 
     @Test

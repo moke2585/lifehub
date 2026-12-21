@@ -73,6 +73,7 @@ fun PluginDetailScreen(
     onUninstall: () -> Unit,
     onDeleteData: suspend () -> String,
     modifier: Modifier = Modifier,
+    onOpenBackup: () -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -342,8 +343,16 @@ fun PluginDetailScreen(
             onDismissRequest = { showUninstallDialog = false },
             title = { Text(stringResource(R.string.plugin_uninstall_title)) },
             text = {
+                val external = descriptor.source == PluginSource.EXTERNAL_APK
                 Text(
-                    stringResource(R.string.plugin_uninstall_message, descriptor.displayName),
+                    stringResource(
+                        if (external) {
+                            R.string.plugin_uninstall_message_external
+                        } else {
+                            R.string.plugin_uninstall_message
+                        },
+                        descriptor.displayName,
+                    ),
                 )
             },
             confirmButton = {
@@ -357,8 +366,20 @@ fun PluginDetailScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showUninstallDialog = false }) {
-                    Text(stringResource(R.string.dialog_cancel))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (descriptor.source == PluginSource.EXTERNAL_APK) {
+                        TextButton(
+                            onClick = {
+                                showUninstallDialog = false
+                                onOpenBackup()
+                            },
+                        ) {
+                            Text(stringResource(R.string.plugin_uninstall_backup_first))
+                        }
+                    }
+                    TextButton(onClick = { showUninstallDialog = false }) {
+                        Text(stringResource(R.string.dialog_cancel))
+                    }
                 }
             },
         )

@@ -28,6 +28,14 @@ object PluginHostProtocol {
     const val METHOD_CAPTURE_PHOTO: String = "capturePhoto"
 
     /**
+     * 宿主代插件发起系统分享。
+     *
+     * 插件进程没有可见 Activity，直接 `startActivity` 会被 Android 10+ 的后台启动限制拦截；
+     * 插件把自己的文件通过 FileProvider 暴露为只读 URI，宿主复制到宿主 cache 后再调起分享面板。
+     */
+    const val METHOD_SHARE_FILE: String = "shareFile"
+
+    /**
      * 插件设置变更后通知宿主重新排程。
      *
      * 宿主只异步重新查询插件的 [PluginSchedule]，不会在本次 Binder 调用里回调插件，
@@ -54,6 +62,9 @@ object PluginHostProtocol {
     const val MAX_CALENDAR_DESCRIPTION_LENGTH: Int = 4000
     const val MAX_LOCATION_LENGTH: Int = 500
     const val MAX_FILE_NAME_LENGTH: Int = 128
+
+    /** 宿主代分享时单个文件的上限；超过时拒绝，避免占满 Binder 与缓存。 */
+    const val MAX_SHARE_FILE_BYTES: Int = 8 * 1024 * 1024
 
     val json: Json = Json {
         ignoreUnknownKeys = true
@@ -107,4 +118,27 @@ data class HostCameraCaptureRequest(
 @Serializable
 data class HostCameraCaptureResult(
     val accepted: Boolean,
+)
+
+/**
+ * 代分享请求：插件提供自身 FileProvider 的只读 URI 与展示信息。
+ *
+ * [uri] 的 authority 必须是 `<调用方包名>.fileprovider`；宿主读取后转存到宿主 cache，
+ * 再用宿主自己的 FileProvider 启动系统分享面板（后台进程直接 `startActivity` 会被系统拦截）。
+ */
+@Serializable
+data class HostShareFileRequest(
+    val uri: String,
+    val mimeType: String = "application/octet-stream",
+    /** 分享面板中显示的文件名；省略时由宿主按 URI 生成。 */
+    val fileName: String? = null,
+    val title: String = "分享文件",
+    /** 可选附带文本，放入 `Intent.EXTRA_TEXT`。 */
+    val text: String = "",
+)
+
+/** 代分享结果；`shared=true` 表示宿主已打开系统分享面板。 */
+@Serializable
+data class HostShareFileResult(
+    val shared: Boolean,
 )

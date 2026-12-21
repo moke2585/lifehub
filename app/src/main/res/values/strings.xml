@@ -13,7 +13,6 @@
     <string name="home_section_attention">需要处理</string>
     <string name="home_section_available">可启用</string>
     <string name="home_browse_market">浏览插件市场</string>
-    <string name="home_widget_loading">正在加载…</string>
     <string name="home_widget_failed">无法加载</string>
     <string name="home_widget_retry">重试</string>
     <string name="home_widget_empty">暂无数据</string>
@@ -24,7 +23,6 @@
     <string name="home_empty_title">没有可用的内置插件</string>
     <string name="home_empty_message">请检查 APK 的 assets/plugins 目录，或查看插件详情中的错误信息。</string>
     <string name="home_version_label">宿主 %1$s · 插件 SDK %2$s</string>
-    <string name="home_backup">备份</string>
     <string name="home_search">搜索</string>
     <string name="drawer_open">打开菜单</string>
     <string name="drawer_theme">外观</string>
@@ -37,7 +35,6 @@
     <string name="update_status_available">可更新至 %1$s</string>
     <string name="update_status_checking">正在检查更新…</string>
     <string name="update_status_current">已是最新版本</string>
-    <string name="update_status_failed">检查更新失败</string>
     <string name="update_status_idle">检查 GitHub 上的新版本</string>
     <string name="update_dialog_title">发现新版本 %1$s</string>
     <string name="update_dialog_size">安装包大小：%1$s</string>
@@ -121,7 +118,6 @@
     <string name="home_plugin_description_missing">这个插件还没有填写描述。</string>
     <string name="nav_home">插件</string>
 
-    <string name="plugin_import_action">导入插件</string>
     <string name="plugin_import_title">导入插件</string>
     <string name="plugin_import_inspecting">正在检查插件包…</string>
     <string name="plugin_import_importing">正在安装插件…</string>
@@ -136,19 +132,18 @@
     <string name="plugin_import_success_message">「%1$s」%2$s 已安装，可在插件列表中启用。</string>
     <string name="plugin_import_failed_title">导入失败</string>
     <string name="plugin_import_done">完成</string>
-    <string name="plugin_detail_source">来源：%1$s</string>
     <string name="plugin_source_built_in">内置插件</string>
     <string name="plugin_source_external_zip">外部导入 · 声明式</string>
     <string name="plugin_source_external_apk">外部安装 · 代码插件</string>
 
     <string name="backup_title">备份与恢复</string>
-    <string name="backup_description">备份使用口令加密（AES-256-GCM），文件由你自行保存；应用不会自动上传或同步。导入会覆盖备份中对应插件的现有数据。</string>
+    <string name="backup_description">导出备份可选择口令加密（AES-256-GCM）；关闭加密将导出可被任何人读取的文件，请妥善保管。应用不会自动上传或同步。导入会覆盖备份中对应插件的现有数据。</string>
     <string name="backup_password_label">备份口令</string>
-    <string name="backup_password_hint">至少 8 位。口令不会保存，丢失后无法恢复备份。</string>
-    <string name="backup_export">导出加密备份</string>
+    <string name="backup_password_hint">加密导出至少 8 位。口令不会保存，丢失后无法恢复加密备份。</string>
+    <string name="backup_password_hint_unencrypted">未加密导出不需要口令；导入加密备份时仍需在此输入。</string>
+    <string name="backup_export">导出备份</string>
     <string name="backup_import">导入备份</string>
     <string name="backup_password_short">口令至少需要 8 位</string>
-    <string name="backup_password_required">请输入备份口令</string>
     <string name="backup_export_success">备份已导出</string>
     <string name="backup_export_failed">导出失败：%1$s</string>
     <string name="backup_import_failed">无法读取备份：%1$s</string>
@@ -159,6 +154,21 @@
     <string name="backup_preview_message">备份创建于 %1$s。导入会覆盖以下插件的现有数据：</string>
     <string name="backup_preview_plugin">%1$s：%2$d 条记录（现有 %3$d 条）</string>
     <string name="backup_preview_confirm">覆盖导入</string>
+    <string name="backup_preview_archive_meta">应用版本 %1$s（%2$d）</string>
+    <string name="backup_preview_plugin_meta">备份 v%1$s · 数据 v%2$d · 当前 v%3$s</string>
+    <string name="backup_preview_unencrypted_warning">注意：此备份文件未加密，任何拿到文件的人都能读取其中数据。</string>
+    <string name="backup_encrypt_label">使用口令加密（推荐）</string>
+    <string name="backup_encrypt_hint">关闭后导出的备份文件不加密，请仅在信任的存储位置保存。</string>
+    <string name="backup_auto_title">自动本地备份</string>
+    <string name="backup_auto_description">每天首次打开应用时自动在应用私有存储保存一份加密快照，保留最近 3 份。仅限本机恢复，卸载应用后会一并删除；长期保存或换机请使用下方导出。</string>
+    <string name="backup_auto_create">立即备份</string>
+    <string name="backup_auto_created">已创建自动备份</string>
+    <string name="backup_auto_failed">自动备份失败：%1$s</string>
+    <string name="backup_auto_empty">暂无自动备份</string>
+    <string name="backup_auto_restore">恢复</string>
+    <string name="backup_auto_delete">删除自动备份</string>
+    <string name="backup_auto_delete_title">删除这份自动备份？</string>
+    <string name="backup_auto_delete_confirm">删除</string>
 
     <string name="plugin_status_installed">未启用</string>
     <string name="plugin_status_enabled">已启用</string>
@@ -173,9 +183,6 @@
 
     <string name="plugin_detail_version">版本 %1$s</string>
     <string name="plugin_detail_publisher">发布者：%1$s</string>
-    <string name="plugin_detail_sdk">插件 SDK：%1$d</string>
-    <string name="plugin_detail_host">宿主要求：%1$d 及以上</string>
-    <string name="plugin_detail_data_schema">数据 schema：v%1$d</string>
     <string name="plugin_detail_version_label">版本</string>
     <string name="plugin_detail_publisher_label">发布者</string>
     <string name="plugin_detail_source_label">来源</string>
@@ -199,6 +206,8 @@
     <string name="plugin_uninstall_title">卸载插件？</string>
     <string name="plugin_uninstall_message">将移除「%1$s」的入口，但保留全部数据。之后可以重新安装。</string>
     <string name="plugin_uninstall_confirm">卸载</string>
+    <string name="plugin_uninstall_message_external">卸载会移除「%1$s」并删除该插件的全部本地数据，且无法恢复。建议先导出备份。</string>
+    <string name="plugin_uninstall_backup_first">先去备份</string>
     <string name="plugin_delete_data_title">永久删除数据？</string>
     <string name="plugin_delete_data_message">将删除「%1$s」的全部本地记录，且无法恢复。插件本身不会被移除。</string>
     <string name="plugin_delete_data_confirm">永久删除</string>
@@ -219,10 +228,23 @@
     <string name="capability_not_granted">未授权</string>
     <string name="capability_consent_title">启用「%1$s」</string>
     <string name="capability_consent_message">该插件申请以下能力。确认后才会启用并授权，禁用时会撤销授权。</string>
+    <string name="capability_consent_notification_hint">同意后系统会询问通知权限，用于送达该插件的提醒与通知；若拒绝，可稍后在首页提示条重新开启。</string>
+    <string name="capability_upgrade_title">「%1$s」新增了能力</string>
+    <string name="capability_upgrade_message">插件升级后申请了以下新能力。同意后立即授权并继续启用；不同意将停用该插件。</string>
+    <string name="capability_upgrade_accept">同意并授权</string>
+    <string name="capability_upgrade_decline">不同意并停用</string>
     <string name="capability_consent_confirm">同意并启用</string>
     <string name="capability_consent_cancel">取消</string>
     <string name="notification_channel_plugins">插件通知</string>
     <string name="notification_channel_plugins_description">插件通过 LifeHub 发出的提醒</string>
+    <string name="notification_permission_title">通知权限未开启</string>
+    <string name="notification_permission_message_permission">已启用的插件需要发送提醒，但生活聚合还没有获得通知权限，提醒无法送达。</string>
+    <string name="notification_permission_message_disabled">系统已关闭生活聚合的通知，插件的提醒无法送达。</string>
+    <string name="notification_permission_action_request">开启通知</string>
+    <string name="notification_permission_action_settings">去设置开启</string>
+    <string name="exact_alarm_hint_title">定时提醒可能延迟</string>
+    <string name="exact_alarm_hint_message">未开启「闹钟和提醒」权限，插件的定时通知可能延迟送达；开启后提醒会更准时。</string>
+    <string name="exact_alarm_hint_action">去开启</string>
 
     <string name="plugin_page_missing_title">插件页面不存在</string>
     <string name="plugin_page_missing_message">该页面未在插件清单中声明，或 schema 校验未通过。</string>
@@ -256,7 +278,6 @@
     <string name="error_back">返回</string>
 
     <string name="market_title">插件市场</string>
-    <string name="market_open">插件市场</string>
     <string name="market_back">返回</string>
     <string name="market_refresh">刷新索引</string>
     <string name="market_loading">正在读取索引…</string>
@@ -311,10 +332,18 @@
     <string name="ai_copied">已复制</string>
     <string name="ai_code">代码</string>
     <string name="ai_scroll_to_bottom">回到底部</string>
+    <string name="ai_thinking">Hubby 正在思考…</string>
+    <string name="ai_status_done">已完成</string>
+    <string name="ai_status_failed">失败</string>
     <string name="ai_input_hint">问问 Hubby…</string>
     <string name="ai_voice_input">语音输入</string>
     <string name="ai_voice_prompt">请说出要发送的内容</string>
     <string name="ai_voice_unavailable">当前设备没有可用的语音识别</string>
+    <string name="ai_attach_image">添加图片</string>
+    <string name="ai_remove_image">移除图片</string>
+    <string name="ai_image_preview">图片预览</string>
+    <string name="ai_image_load_failed">图片读取失败，请换一张试试</string>
+    <string name="ai_image_too_many">每条消息最多附带 %1$d 张图片</string>
     <string name="ai_banner_disabled">AI 助手尚未开启，可在设置中启用。</string>
     <string name="ai_banner_unconfigured">尚未配置模型 Endpoint 与 API Key。</string>
     <string name="ai_empty_title">有什么可以帮你？</string>
@@ -324,10 +353,20 @@
     <string name="ai_open_plugin">去插件查看</string>
     <string name="ai_confirm_title">需要确认写操作</string>
     <string name="ai_confirm_params">参数</string>
-    <string name="ai_tool_result">工具结果</string>
     <string name="ai_confirm_run">确认执行</string>
     <string name="ai_confirm_cancel">取消</string>
     <string name="ai_confirm_unavailable">插件已停用或授权已变化，无法执行。</string>
+    <string name="ai_confirm_destructive_title">确认删除或修改数据？</string>
+    <string name="ai_confirm_destructive_message">该操作会删除或修改插件数据且无法撤销，请再次确认。</string>
+    <string name="ai_confirm_destructive_confirm">确认执行</string>
+    <string name="ai_confirm_destructive_cancel">再想想</string>
+    <string name="ai_regenerate">重新生成</string>
+    <string name="ai_edit_message">编辑</string>
+    <string name="ai_edit_message_title">编辑消息</string>
+    <string name="ai_edit_message_send">重新发送</string>
+    <string name="ai_clear_conversation">清空对话</string>
+    <string name="ai_clear_conversation_message">清空后本机保存的对话记录也会删除，且无法恢复。</string>
+    <string name="ai_clear_conversation_action">清空</string>
 
     <string name="ai_settings_title">AI 助手设置</string>
     <string name="ai_settings_enable">启用 Hubby</string>
@@ -364,14 +403,13 @@
     <string name="ai_settings_refreshing_models">正在刷新…</string>
     <string name="ai_settings_models_empty">还没有模型列表，点击「刷新模型」获取。</string>
     <string name="ai_settings_models_no_match">没有匹配的模型</string>
-    <string name="ai_settings_model_no_tools">该模型不支持工具调用，Hubby 无法执行插件工具。</string>
     <string name="ai_settings_api_key">API Key</string>
     <string name="ai_settings_api_key_hint">输入 API Key</string>
     <string name="ai_settings_api_key_saved">已保存（重新输入可替换）</string>
     <string name="ai_settings_clear_key">清除 API Key</string>
     <string name="ai_settings_save">保存</string>
     <string name="ai_settings_endpoint_https_hint">Endpoint 必须使用 HTTPS；本机明文地址仅在 debug 构建可用。</string>
-    <string name="ai_settings_egress_notice">对话内容、工具描述与工具结果会发送到你启用的模型服务；API Key 仅保存在本机 Android Keystore。请勿在对话中填写密码等敏感信息。</string>
+    <string name="ai_settings_egress_notice">对话文本与图片、工具描述与工具结果会发送到你启用的模型服务；API Key 仅保存在本机 Android Keystore。请勿在对话中填写密码等敏感信息。</string>
 
     <string name="ai_settings_tools_section">插件 AI 授权</string>
     <string name="ai_settings_tools_empty">没有已启用且声明 AI 工具的插件。</string>

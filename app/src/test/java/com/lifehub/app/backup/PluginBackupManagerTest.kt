@@ -263,6 +263,31 @@ class PluginBackupManagerTest {
         const val FIXTURE_PASSWORD = "lifehub-v1-fixture"
     }
 
+    @Test
+    fun exportsUnencryptedAndImportsWithoutPassword() {
+        val manager = manager()
+        val plain = manager.buildArchive()
+        assertTrue(!BackupCrypto.isEncrypted(plain))
+
+        val preview = manager.preview(null, plain)
+        assertTrue(!preview.encrypted)
+        assertEquals(2, preview.archive.plugins.size)
+
+        storageA.clear()
+        manager.apply(preview)
+        assertEquals(1, storageA.count("notes"))
+    }
+
+    @Test
+    fun encryptedBackupRequiresPassword() {
+        val backup = manager().export(password)
+
+        val error = runCatching { manager().preview(null, backup) }.exceptionOrNull()
+
+        assertTrue(error is BackupException)
+        assertTrue((error as BackupException).message.orEmpty().contains("口令"))
+    }
+
     private fun manager(
         descriptors: List<PluginDescriptor> = listOf(pluginA, pluginB),
         storages: Map<String, PluginStorage> = mapOf(

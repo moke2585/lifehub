@@ -81,6 +81,12 @@ class HostApiProvider : ContentProvider() {
                     hostJson("{}")
                 }
 
+                PluginHostProtocol.METHOD_SHARE_FILE -> {
+                    requireCapability(app, pluginId, PluginCapabilities.UI_ACTION)
+                    val result = HostShareLauncher.share(app, caller, arg)
+                    hostJson(PluginHostProtocol.json.encodeToString(result))
+                }
+
                 else -> hostError("未知宿主方法：$method")
             }
         } catch (error: HostApiException) {

@@ -275,7 +275,7 @@ APK 插件在 provider 内直接使用 `PluginModule` 的 handler 映射；宿�
 
 ## 9. 宿主设备服务（APK 插件）
 
-APK 插件通过宿主导出的 `ContentProvider` 反向调用设备的摄像头、通知与日历。宿主只接受已发现、已启用、已在 manifest 声明并获用户授权的插件包名，每次调用都会重新校验能力。
+APK 插件通过宿主导出的 `ContentProvider` 反向调用设备的摄像头、通知、日历与系统分享。宿主只接受已发现、已启用、已在 manifest 声明并获用户授权的插件包名，每次调用都会重新校验能力。
 
 ### 发现与调用
 
@@ -300,6 +300,7 @@ APK 插件通过宿主导出的 `ContentProvider` 反向调用设备的摄像头
 | `notification.schedule` | `scheduleSync` | 无 | `{}`；宿主异步重新排程，不在本次调用里回调插件 |
 | `calendar.write` | `insertCalendarEvent` | `HostCalendarEventRequest` | `HostCalendarEventResult` |
 | `device.camera` | `capturePhoto` | `HostCameraCaptureRequest`；extras 必须含 mutable `PendingIntent` | `HostCameraCaptureResult`（立即返回 accepted，拍摄结果异步回传） |
+| `ui.action` | `shareFile` | `HostShareFileRequest` | `HostShareFileResult`；宿主代插件调起系统分享面板 |
 
 ### 通知
 
@@ -317,6 +318,31 @@ APK 插件通过宿主导出的 `ContentProvider` 反向调用设备的摄像头
 - 插件设置变更后调用宿主 `scheduleSync`，宿主异步重新查询 `schedule`。
 - 闹钟不跨重启保留：宿主在 `BOOT_COMPLETED`、自身更新后与应用启动时重建排程；到点时会重新校验插件状态与能力授权，插件被停用或撤销能力时取消闹钟。
 - 精确闹钟：Android 13+（宿主 targetSdk 33+）默认不授予 `SCHEDULE_EXACT_ALARM`，宿主退化为 15 分钟窗口闹钟，提醒可能延后；用户授予「闹钟和提醒」后恢复精确。
+
+### 文件分享
+
+- 插件把要分享的文件（如导出的 CSV、生成的图片）写入自身 cache，并用 `${applicationId}.fileprovider`（`exported=false`、`grantUriPermissions=true`）生成只读 URI，随 `HostShareFileRequest` 传给宿主。
+- 宿主只接受 authority 等于 `<调用方包名>.fileprovider` 的 URI；插件需先调用 `grantUriPermission(hostPackage, uri, FLAG_GRANT_READ_URI_PERMISSION)` 授权调用方宿主读取。
+- 宿主把文件复制到自身 cache（上限 `PluginHostProtocol.MAX_SHARE_FILE_BYTES`，8 MiB），再用宿主 FileProvider 启动系统分享面板（`ACTION_SEND` + `EXTRA_STREAM` + 临时读权限）。
+- 插件进程没有可见 Activity，直接 `startActivity` 会被 Android 10+ 的后台启动限制拦截（`BAL_BLOCK`），因此分享必须经由宿主发起。旧宿主没有 `shareFile` 方法时返回错误，插件应回退到导出图片或提示保存路径。
+
+```kotlin
+val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+context.grantUriPermission(hostPackage, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+val request = HostShareFileRequest(
+    uri = uri.toString(),
+    mimeType = "text/csv",
+    fileName = file.name,
+    title = "分享账单 CSV",
+    text = "共 N 笔",
+)
+contentResolver.call(
+    Uri.parse("content://$authority"),
+    PluginHostProtocol.METHOD_SHARE_FILE,
+    PluginHostProtocol.json.encodeToString(request),
+    null,
+)
+```
 
 ### 日历
 

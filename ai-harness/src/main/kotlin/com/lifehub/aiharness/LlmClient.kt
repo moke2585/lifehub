@@ -34,8 +34,31 @@ data class LlmRequest(
     val tools: List<LlmTool>,
 )
 
+/**
+ * 用户消息附带的图片：Base64 编码的原始字节（不含 `data:` 前缀）。
+ *
+ * 具体协议由 `:app` 侧客户端适配为 `image_url` / `inlineData` / `image` 块；
+ * `:ai-harness` 只做数量、MIME 与体积校验。
+ */
+data class LlmImage(
+    val mimeType: String,
+    val base64: String,
+) {
+    companion object {
+        const val MAX_IMAGES_PER_MESSAGE: Int = 4
+
+        /** 单张图片 Base64 文本上限（约 1.1 MiB 原始字节）。 */
+        const val MAX_BASE64_CHARS: Int = 1_500_000
+
+        val MIME_PATTERN: Regex = Regex("^image/[a-z0-9.+-]+$")
+    }
+}
+
 sealed interface LlmMessage {
-    data class User(val text: String) : LlmMessage
+    data class User(
+        val text: String,
+        val images: List<LlmImage> = emptyList(),
+    ) : LlmMessage
 
     data class Assistant(
         val text: String,

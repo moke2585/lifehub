@@ -20,6 +20,7 @@ class HttpUrlLlmStreamTransportTest {
         private val contentType: String,
         private val chunks: List<ByteArray>,
         private val holdAfterChunksMs: Long = 0,
+        private val delayBeforeChunkMs: Long = 0,
     ) {
         private val serverSocket = ServerSocket(0)
         private val done = CountDownLatch(1)
@@ -40,6 +41,7 @@ class HttpUrlLlmStreamTransportTest {
                                 ).toByteArray(Charsets.UTF_8),
                         )
                         output.flush()
+                        if (delayBeforeChunkMs > 0) Thread.sleep(delayBeforeChunkMs)
                         chunks.forEach { chunk ->
                             output.write(chunk)
                             output.flush()
@@ -158,6 +160,37 @@ class HttpUrlLlmStreamTransportTest {
         assertEquals(200, response.status)
         assertEquals(listOf("data: {\"x\":1}"), lines)
         assertTrue("停止应在轮询间隔内生效，实际 $elapsed ms", elapsed < 3_000)
+    }
+
+    @Test
+    fun slowFirstChunkWithinIdleTimeoutIsNotCutByPollInterval() {
+        val server = TestServer(
+            statusLine = "200 OK",
+            contentType = "text/event-stream",
+            chunks = listOf(
+                "data: {\"x\":1}\n".toByteArray(Charsets.UTF_8),
+                "data: {\"x\":2}\n".toByteArray(Charsets.UTF_8),
+            ),
+            // 首包前停顿超过 1 秒：旧实现用 1 秒读超时轮询停止，会把这种常见停顿误判成流结束。
+            delayBeforeChunkMs = 1_300,
+        ).start()
+
+        val lines = mutableListOf<String>()
+        val response = HttpUrlLlmStreamTransport(
+            idleTimeoutMs = 8_000,
+            pollIntervalMs = 100,
+        ).stream(
+            url = url(server.port),
+            headers = headers,
+            body = body,
+            timeoutMs = 5_000,
+            stopped = { false },
+            onLine = { lines += it },
+        )
+        server.close()
+
+        assertEquals(200, response.status)
+        assertEquals(listOf("data: {\"x\":1}", "data: {\"x\":2}"), lines)
     }
 
     @Test

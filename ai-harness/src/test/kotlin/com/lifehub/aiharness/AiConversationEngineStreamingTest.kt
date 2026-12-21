@@ -131,7 +131,12 @@ class AiConversationEngineStreamingTest {
         val result = engine.send("本月支出多少", onUpdate = { snapshots += engine.messages })
 
         assertEquals("本月支出 ¥100", completed(result))
-        assertEquals(listOf("本月", "本月支出", "本月支出 ¥100"), snapshots.map { assistantTexts(it).last() })
+        // 首个快照只含用户消息：发送后立即上屏，不等首个增量。
+        assertEquals(listOf(AiChatMessage.User("本月支出多少")), snapshots.first())
+        assertEquals(
+            listOf("", "本月", "本月支出", "本月支出 ¥100"),
+            snapshots.map { assistantTexts(it).lastOrNull().orEmpty() },
+        )
         assertEquals(listOf("本月支出 ¥100"), assistantTexts(engine.messages))
     }
 
@@ -145,7 +150,7 @@ class AiConversationEngineStreamingTest {
 
         assertEquals("已完成", completed(result))
         assertEquals(1, llm.calls)
-        assertEquals(listOf("已完成"), snapshots.map { assistantTexts(it).last() })
+        assertEquals(listOf("", "已完成"), snapshots.map { assistantTexts(it).lastOrNull().orEmpty() })
         assertEquals(listOf("已完成"), assistantTexts(engine.messages))
     }
 
@@ -247,6 +252,146 @@ class AiConversationEngineStreamingTest {
         val assistant = secondRequest.messages.filterIsInstance<LlmMessage.Assistant>().single()
         assertEquals(listOf(call(tool)), assistant.toolCalls)
         assertTrue(secondRequest.messages.any { it is LlmMessage.Tool })
+    }
+
+    @Test
+    fun toolMarkupDraftIsHiddenWhileStreaming() = runBlocking {
+        val tool = descriptor(toolName = "search_memos")
+        val executor = FakeExecutor(listOf(tool))
+        val llm = StreamingLlm(
+            mutableListOf(
+                Step(
+                    deltas = listOf(
+                        "<tool_",
+                        "call>",
+                        "{\"query\":\"报销\"}",
+                        "</tool_call>",
+                        "先查一下",
+                    ),
+                    response = LlmResponse.Assistant(
+                        "<tool_call>{\"query\":\"报销\"}</tool_call>先查一下",
+                        listOf(call(tool)),
+                    ),
+                ),
+                Step(
+                    deltas = listOf("找到 1 条"),
+                    response = LlmResponse.Assistant("找到 1 条"),
+                ),
+            ),
+        )
+        val engine = engine(executor, llm)
+        val seen = mutableListOf<Pair<List<String>, Boolean>>()
+
+        val result = engine.send("搜备忘", onUpdate = {
+            seen += assistantTexts(engine.messages) to engine.streaming
+        })
+
+        assertEquals("找到 1 条", completed(result))
+        // 工具标记与参数残片从未作为草稿展示，标记阶段继续显示「思考中」占位。
+        assertTrue(seen.none { (texts, _) -> texts.any { it.contains("tool_call") || it.contains("{") } })
+        assertTrue(seen.any { (texts, streaming) -> texts.isEmpty() && !streaming })
+        assertTrue(seen.any { (texts, streaming) -> streaming && texts.lastOrNull() == "先查一下" })
+        assertEquals(listOf("先查一下", "找到 1 条"), assistantTexts(engine.messages))
+    }
+
+    @Test
+    fun partialToolTagTailIsHiddenUntilCompleted() = runBlocking {
+        val tool = descriptor()
+        val executor = FakeExecutor(listOf(tool))
+        val llm = StreamingLlm(
+            mutableListOf(
+                Step(
+                    deltas = listOf("正文", "<tool_ca"),
+                    response = LlmResponse.Assistant(
+                        "正文<tool_call>{\"query\":\"报销\"}</tool_call>",
+                        listOf(call(tool)),
+                    ),
+                ),
+                Step(response = LlmResponse.Assistant("完成")),
+            ),
+        )
+        val engine = engine(executor, llm)
+        val drafts = mutableListOf<String?>()
+
+        engine.send("搜备忘", onUpdate = {
+            drafts += (engine.messages.lastOrNull() as? AiChatMessage.Assistant)?.text
+        })
+
+        assertTrue(drafts.none { it != null && it.contains("<") })
+        assertTrue(drafts.contains("正文"))
+        assertEquals(listOf("正文", "完成"), assistantTexts(engine.messages))
+    }
+
+    @Test
+    fun regeneratesLastReplyAndReplacesUserTextWhenEdited() = runBlocking {
+        val executor = FakeExecutor(emptyList())
+        val llm = StreamingLlm(
+            mutableListOf(
+                Step(response = LlmResponse.Assistant("第一次回答")),
+                Step(response = LlmResponse.Assistant("编辑后的回答")),
+            ),
+        )
+        val engine = engine(executor, llm)
+
+        engine.send("原问题")
+        val result = engine.regenerate(replacementText = "改过的问题")
+
+        assertEquals("编辑后的回答", completed(result))
+        assertEquals(
+            listOf(AiChatMessage.User("改过的问题"), AiChatMessage.Assistant("编辑后的回答")),
+            engine.messages,
+        )
+        // 发给模型的上下文也已回滚：第二次请求只包含编辑后的用户消息，不携带旧回答。
+        assertEquals(
+            listOf<LlmMessage>(LlmMessage.User("改过的问题")),
+            llm.requests.last().messages,
+        )
+    }
+
+    @Test
+    fun regenerateRejectsWhenLastTurnExecutedWriteTool() = runBlocking {
+        val engine = engine(FakeExecutor(emptyList()), StreamingLlm(mutableListOf()))
+        val restored = engine.restoreSnapshot(
+            AiConversationSnapshot(
+                messages = listOf(
+                    AiChatMessage.User("记一笔"),
+                    AiChatMessage.ToolStatus(
+                        toolCallId = "c1",
+                        pluginId = "com.test.plugin",
+                        toolName = "add_entry",
+                        riskLevel = PluginToolRisk.MUTATE,
+                        summary = "已记录",
+                        dataJson = null,
+                        truncated = false,
+                        errorCode = null,
+                        durationMs = 12,
+                    ),
+                    AiChatMessage.Assistant("已经记好了"),
+                ),
+                llmMessages = listOf(LlmMessage.User("记一笔")),
+            ),
+        )
+        assertTrue(restored)
+
+        val rejected = engine.regenerate()
+
+        assertTrue(rejected is AiTurnResult.Failed)
+        assertEquals("上一轮执行过写操作，不能重新生成", (rejected as AiTurnResult.Failed).message)
+    }
+
+    @Test
+    fun exportsAndRestoresConversationSnapshot() = runBlocking {
+        val executor = FakeExecutor(emptyList())
+        val llm = StreamingLlm(mutableListOf(Step(response = LlmResponse.Assistant("你好"))))
+        val engine = engine(executor, llm)
+        engine.send("在吗")
+        val snapshot = engine.exportSnapshot()
+
+        val restoredEngine = engine(FakeExecutor(emptyList()), StreamingLlm(mutableListOf()))
+        assertTrue(restoredEngine.restoreSnapshot(snapshot))
+        assertEquals(engine.messages, restoredEngine.messages)
+        // 已有会话时不会重复覆盖。
+        assertFalse(restoredEngine.restoreSnapshot(snapshot))
     }
 
     @Test

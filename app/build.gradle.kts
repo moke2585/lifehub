@@ -60,6 +60,11 @@ android {
         }
     }
 
+    lint {
+        // Release 只打包 arm64-v8a 是主动取舍（见 README 已知限制），不需要 ChromeOS x86_64 提示。
+        disable += "ChromeOsAbiSupport"
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
@@ -70,7 +75,13 @@ android {
             }
         }
         release {
-            isMinifyEnabled = false
+            // 开启代码压缩与资源收缩以减小安装包体积；序列化等规则由依赖自带的消费者规则维护。
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             isDebuggable = false
             ndk {
                 abiFilters += "arm64-v8a"

@@ -16,6 +16,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 
 /**
  * Anthropic Messages 协议客户端。
@@ -104,7 +105,14 @@ class AnthropicMessagesLlmClient(
             }
             when (root["type"].textOrNull()) {
                 "error" -> modelError = true
-                "message_stop", "message_delta" -> finished = true
+                // message_delta 只有带 stop_reason 时才算收尾；普通用量增量不能当成流已结束。
+                "message_stop" -> finished = true
+                "message_delta" -> {
+                    val stopReason = root["delta"]?.let { runCatching { it.jsonObject }.getOrNull() }
+                        ?.get("stop_reason")
+                        .textOrNull()
+                    if (!stopReason.isNullOrBlank()) finished = true
+                }
                 "content_block_start" -> {
                     val index = root["index"].textOrNull()?.toIntOrNull() ?: blocks.size
                     val block = root["content_block"]?.let { runCatching { it.jsonObject }.getOrNull() }
@@ -234,7 +242,21 @@ class AnthropicMessagesLlmClient(
             when (message) {
                 is LlmMessage.User -> {
                     role = "user"
-                    blocks = mutableListOf(textBlock(message.text))
+                    blocks = mutableListOf<JsonElement>().apply {
+                        message.images.forEach { image ->
+                            add(
+                                buildJsonObject {
+                                    put("type", "image")
+                                    putJsonObject("source") {
+                                        put("type", "base64")
+                                        put("media_type", image.mimeType)
+                                        put("data", image.base64)
+                                    }
+                                },
+                            )
+                        }
+                        if (message.text.isNotBlank()) add(textBlock(message.text))
+                    }
                 }
 
                 is LlmMessage.Assistant -> {

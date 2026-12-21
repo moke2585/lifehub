@@ -10,6 +10,7 @@ import com.lifehub.pluginapi.PluginStorage
 import com.lifehub.pluginapi.PluginStorageLimits
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
+import androidx.core.content.edit
 
 /** 记录哪些插件已完成内置数据到 APK 的迁移，按首次安装时间识别卸载重装。 */
 interface MigrationStateStore {
@@ -26,7 +27,7 @@ class SharedPreferencesMigrationStateStore(
         preferences.getLong(key(pluginId), 0L).takeIf { it > 0L }
 
     override fun write(pluginId: String, firstInstallTime: Long) {
-        preferences.edit().putLong(key(pluginId), firstInstallTime).commit()
+        preferences.edit(commit = true) { putLong(key(pluginId), firstInstallTime) }
     }
 
     private fun key(pluginId: String): String = "migrated_first_install_$pluginId"

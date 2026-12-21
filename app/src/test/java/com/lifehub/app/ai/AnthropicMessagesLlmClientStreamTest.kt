@@ -152,6 +152,33 @@ class AnthropicMessagesLlmClientStreamTest {
     }
 
     @Test
+    fun messageDeltaWithoutStopReasonDoesNotCountAsFinished() = runBlocking {
+        val result = client(
+            lines = listOf(
+                "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"半句\"}}",
+                // 普通用量增量不带 stop_reason，不能当成流已结束而静默截断回答。
+                "data: {\"type\":\"message_delta\",\"delta\":{\"usage\":{\"output_tokens\":2}}}",
+            ),
+            throwAfterLines = true,
+        ).stream(request, {})
+
+        assertEquals(AiLlmErrors.UNREACHABLE, (result as LlmResponse.Failure).message)
+    }
+
+    @Test
+    fun messageDeltaWithStopReasonIsAcceptedAsFinished() = runBlocking {
+        val result = client(
+            lines = listOf(
+                "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"完整\"}}",
+                "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}",
+            ),
+            throwAfterLines = true,
+        ).stream(request, {})
+
+        assertEquals("完整", (result as LlmResponse.Assistant).text)
+    }
+
+    @Test
     fun reportsUnreachableWhenConnectionDropsMidStream() = runBlocking {
         val result = client(
             lines = listOf(

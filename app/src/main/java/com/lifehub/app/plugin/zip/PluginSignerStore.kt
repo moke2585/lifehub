@@ -1,4 +1,6 @@
 package com.lifehub.app.plugin.zip
+import androidx.core.content.edit
+
 
 /**
  * 记录每个外部插件的签名者指纹，保证同一 pluginId 的升级使用同一签名者。
@@ -19,9 +21,7 @@ class SharedPreferencesPluginSignerStore(
             ?.takeIf { it.isNotBlank() }
 
     override fun pin(pluginId: String, fingerprint: String, keyId: String) {
-        preferences.edit()
-            .putString(key(pluginId), "$fingerprint|$keyId")
-            .apply()
+        preferences.edit { putString(key(pluginId), "$fingerprint|$keyId") }
     }
 
     private fun key(pluginId: String): String = "plugin_signer_$pluginId"

@@ -49,6 +49,8 @@ data class BackupPreview(
     val pluginData: Map<String, BackupPluginData>,
     val descriptors: Map<String, com.lifehub.pluginapi.PluginDescriptor>,
     val existingRecordCounts: Map<String, Int>,
+    /** 备份文件是否经过口令加密；未加密备份在预览中会明确警示。 */
+    val encrypted: Boolean = true,
 )
 
 object BackupLimits {

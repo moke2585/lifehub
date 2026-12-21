@@ -169,7 +169,7 @@ provider 与宿主的绑定（`XxxApkProvider` + 三个静态元数据）不需�
 
 ### 宿主设备服务（APK 插件可调用）
 
-`notify`（通知）、`insertCalendarEvent`（日历写入）、`capturePhoto`（系统相机）。调用方必须是已发现、已启用且被授权对应能力（`notification.send` / `calendar.write` / `device.camera`）的插件；宿主按调用方包名 + 能力代理校验。见 [api.md 第 9 节](api.md#9-宿主设备服务apk-插件)。
+`notify`（通知）、`insertCalendarEvent`（日历写入）、`capturePhoto`（系统相机）、`shareFile`（宿主代发系统分享面板）。调用方必须是已发现、已启用且被授权对应能力（`notification.send` / `calendar.write` / `device.camera` / `ui.action`）的插件；宿主按调用方包名 + 能力代理校验。插件进程没有可见 Activity，分享文件必须走 `shareFile`，不能自行 `startActivity` 启动分享面板。见 [api.md 第 9 节](api.md#9-宿主设备服务apk-插件)。
 
 **定时通知**（`notification.schedule` 能力，SDK 1.4.2 起）：插件实现 provider 方法 `schedule`（返回 `PluginSchedule(enabled, nextRunAt)`）与 `scheduledTask`（入参 `PluginScheduledTaskRequest(firedAt)`，返回通知内容与下次触发时间），宿主负责排闹钟、开机重建与发送通知；插件保存提醒设置后调用宿主 `scheduleSync` 重新排程。插件进程不常驻，也不自行发通知。
 

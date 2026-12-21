@@ -80,8 +80,7 @@ class MarketplaceInstaller(
         ApkInstallSession(context).install(verified)
 
     fun canRequestPackageInstalls(): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
-            context.packageManager.canRequestPackageInstalls()
+        context.packageManager.canRequestPackageInstalls()
 
     private companion object {
         val MAX_ZIP_BYTES: Long = PluginArchiveReader.MAX_ARCHIVE_BYTES.toLong()

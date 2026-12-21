@@ -8,6 +8,7 @@ import com.lifehub.app.LifeHubApplication
 import com.lifehub.app.plugin.apk.ApkLaunchBlock
 import com.lifehub.app.plugin.zip.PluginImportResult
 import com.lifehub.pluginapi.PluginActionRequest
+import com.lifehub.pluginapi.PluginCapability
 import com.lifehub.pluginapi.PluginActionResult as ActionExecutionResult
 import com.lifehub.pluginapi.PluginDataResult
 import com.lifehub.pluginapi.PluginPageDataRequest
@@ -19,6 +20,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** 已启用插件升级后新增、尚未授权的待确认能力。 */
+data class CapabilityUpgrade(
+    val pluginId: String,
+    val displayName: String,
+    val addedCapabilities: List<PluginCapability>,
+)
 
 class PluginRegistryViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -46,7 +54,14 @@ class PluginRegistryViewModel(application: Application) : AndroidViewModel(appli
     private val _aiRefreshTokens = MutableStateFlow<Map<String, Int>>(emptyMap())
     val aiRefreshTokens: StateFlow<Map<String, Int>> = _aiRefreshTokens.asStateFlow()
 
+    /** 插件升级后新增但尚未授权的待确认能力；确认前这些新能力的调用会被拒绝。 */
+    private val _capabilityUpgrades = MutableStateFlow<List<CapabilityUpgrade>>(emptyList())
+    val capabilityUpgrades: StateFlow<List<CapabilityUpgrade>> = _capabilityUpgrades.asStateFlow()
+
     init {
+        viewModelScope.launch {
+            registry.state.collect { refreshCapabilityUpgrades(it) }
+        }
         viewModelScope.launch { registry.load() }
         viewModelScope.launch {
             app.aiToolRefreshBus.events.collect { event ->
@@ -153,6 +168,45 @@ class PluginRegistryViewModel(application: Application) : AndroidViewModel(appli
         registry.setEnabled(pluginId, false)
         grants.revokeAll(pluginId)
         aiToolGrants.revokeAll(pluginId)
+    }
+
+    /** 同意插件升级新增的能力：把 manifest 声明的全部能力写入授权并移出待确认队列。 */
+    fun acceptCapabilityUpgrade(pluginId: String) {
+        val descriptor = registry.plugin(pluginId) ?: return
+        val capabilityIds = descriptor.manifest
+            ?.capabilities
+            ?.map { it.id }
+            ?.toSet()
+            .orEmpty()
+        grants.grant(pluginId, capabilityIds)
+        _capabilityUpgrades.value = _capabilityUpgrades.value.filterNot { it.pluginId == pluginId }
+    }
+
+    /** 不同意新增能力：停用插件并撤销全部授权，保持禁用。 */
+    fun declineCapabilityUpgrade(pluginId: String) {
+        disablePlugin(pluginId)
+        _capabilityUpgrades.value = _capabilityUpgrades.value.filterNot { it.pluginId == pluginId }
+    }
+
+    /** 重新计算：已启用插件的 manifest 中，哪些能力不在已授权集合里（升级新增）。 */
+    private fun refreshCapabilityUpgrades(state: PluginRegistryState) {
+        val ready = state as? PluginRegistryState.Ready ?: return
+        _capabilityUpgrades.value = ready.plugins.mapNotNull { descriptor ->
+            if (descriptor.status != PluginStatus.ENABLED) return@mapNotNull null
+            val capabilities = descriptor.manifest?.capabilities.orEmpty()
+            if (capabilities.isEmpty()) return@mapNotNull null
+            val granted = grants.grantedCapabilities(descriptor.pluginId)
+            val added = capabilities.filter { it.id !in granted }
+            if (added.isEmpty()) {
+                null
+            } else {
+                CapabilityUpgrade(
+                    pluginId = descriptor.pluginId,
+                    displayName = descriptor.displayName,
+                    addedCapabilities = added,
+                )
+            }
+        }
     }
 
     fun uninstallPlugin(pluginId: String) {

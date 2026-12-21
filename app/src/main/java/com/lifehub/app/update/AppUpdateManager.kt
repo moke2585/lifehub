@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import androidx.core.content.edit
 
 data class AppUpdateRelease(
     val version: String,
@@ -96,7 +97,7 @@ class AppUpdateManager(
                 // 失败不记录检查时间，下次启动可以重试。
                 _state.value = AppUpdateState.Failed(error.message ?: "检查更新失败")
             } else {
-                prefs.edit().putLong(KEY_LAST_CHECK, now()).apply()
+                prefs.edit { putLong(KEY_LAST_CHECK, now()) }
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.lifehub.app.ai
 
+import com.lifehub.aiharness.LlmImage
 import com.lifehub.aiharness.LlmMessage
 import com.lifehub.aiharness.LlmRequest
 import com.lifehub.aiharness.LlmResponse
@@ -84,6 +85,39 @@ class AnthropicMessagesLlmClientTest {
         val tool = json["tools"]!!.jsonArray.single().jsonObject
         assertEquals("com_test__search", tool["name"]!!.jsonPrimitive.content)
         assertTrue(tool.containsKey("input_schema"))
+    }
+
+    @Test
+    fun serializesUserImagesAsBase64ImageBlocks() = runBlocking {
+        val capture = Capture()
+        client(transport = { _, _, body, _ ->
+            capture.body = String(body, Charsets.UTF_8)
+            LlmHttpResponse(200, """{"content":[{"type":"text","text":"看到了"}]}""")
+        }).complete(
+            request(
+                messages = listOf(
+                    LlmMessage.User("看图", listOf(LlmImage("image/webp", "QUJD"))),
+                    LlmMessage.Assistant("上一轮"),
+                    LlmMessage.User("", listOf(LlmImage("image/webp", "QUJD"))),
+                ),
+            ),
+        )
+
+        val messages = Json.parseToJsonElement(capture.body).jsonObject["messages"]!!.jsonArray
+        val blocks = messages[0].jsonObject["content"]!!.jsonArray
+        assertEquals(2, blocks.size)
+        val imageBlock = blocks[0].jsonObject
+        assertEquals("image", imageBlock["type"]!!.jsonPrimitive.content)
+        val source = imageBlock["source"]!!.jsonObject
+        assertEquals("base64", source["type"]!!.jsonPrimitive.content)
+        assertEquals("image/webp", source["media_type"]!!.jsonPrimitive.content)
+        assertEquals("QUJD", source["data"]!!.jsonPrimitive.content)
+        assertEquals("text", blocks[1].jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals("看图", blocks[1].jsonObject["text"]!!.jsonPrimitive.content)
+        // 仅图片消息只包含 image 块。
+        val imageOnly = messages[2].jsonObject["content"]!!.jsonArray
+        assertEquals(1, imageOnly.size)
+        assertEquals("image", imageOnly.single().jsonObject["type"]!!.jsonPrimitive.content)
     }
 
     @Test

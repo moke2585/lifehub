@@ -1,5 +1,6 @@
 package com.lifehub.app.ai
 
+import com.lifehub.aiharness.LlmImage
 import com.lifehub.aiharness.LlmMessage
 import com.lifehub.aiharness.LlmRequest
 import com.lifehub.aiharness.LlmResponse
@@ -87,6 +88,42 @@ class OpenAiCompatibleLlmClientTest {
         val function = tool["function"]!!.jsonObject
         assertEquals("com_test__search", function["name"]!!.jsonPrimitive.content)
         assertTrue(function.containsKey("parameters"))
+    }
+
+    @Test
+    fun serializesUserImagesAsContentParts() = runBlocking {
+        val capture = Capture()
+        val image = LlmImage("image/jpeg", "QUJD")
+        client(transport = { _, _, body, _ ->
+            capture.body = String(body, Charsets.UTF_8)
+            LlmHttpResponse(200, """{"choices":[{"message":{"content":"看到了"}}]}""")
+        }).complete(
+            LlmRequest(
+                systemPrompt = "system",
+                messages = listOf(
+                    LlmMessage.User("这是什么", listOf(image)),
+                    LlmMessage.Assistant("上一轮"),
+                    LlmMessage.User("", listOf(image)),
+                ),
+                tools = emptyList(),
+            ),
+        )
+
+        val messages = Json.parseToJsonElement(capture.body).jsonObject["messages"]!!.jsonArray
+        val parts = messages[1].jsonObject["content"]!!.jsonArray
+        assertEquals(2, parts.size)
+        assertEquals("text", parts[0].jsonObject["type"]!!.jsonPrimitive.content)
+        assertEquals("这是什么", parts[0].jsonObject["text"]!!.jsonPrimitive.content)
+        val imagePart = parts[1].jsonObject
+        assertEquals("image_url", imagePart["type"]!!.jsonPrimitive.content)
+        assertEquals(
+            "data:image/jpeg;base64,QUJD",
+            imagePart["image_url"]!!.jsonObject["url"]!!.jsonPrimitive.content,
+        )
+        // 仅图片消息不输出空文本段。
+        val imageOnly = messages[3].jsonObject["content"]!!.jsonArray
+        assertEquals(1, imageOnly.size)
+        assertEquals("image_url", imageOnly.single().jsonObject["type"]!!.jsonPrimitive.content)
     }
 
     @Test

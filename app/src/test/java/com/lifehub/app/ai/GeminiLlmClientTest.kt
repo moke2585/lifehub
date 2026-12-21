@@ -1,5 +1,6 @@
 package com.lifehub.app.ai
 
+import com.lifehub.aiharness.LlmImage
 import com.lifehub.aiharness.LlmMessage
 import com.lifehub.aiharness.LlmRequest
 import com.lifehub.aiharness.LlmResponse
@@ -89,6 +90,38 @@ class GeminiLlmClientTest {
             .jsonArray.single().jsonObject
         assertEquals("com_test__search", declaration["name"]!!.jsonPrimitive.content)
         assertTrue(declaration.containsKey("parameters"))
+    }
+
+    @Test
+    fun serializesUserImagesAsInlineDataParts() = runBlocking {
+        val capture = Capture()
+        client(transport = { _, _, body, _ ->
+            capture.body = String(body, Charsets.UTF_8)
+            LlmHttpResponse(
+                200,
+                """{"candidates":[{"content":{"parts":[{"text":"看到了"}]}}]}""",
+            )
+        }).complete(
+            request(
+                messages = listOf(
+                    LlmMessage.User("看图", listOf(LlmImage("image/png", "QUJD"))),
+                    LlmMessage.Assistant("上一轮"),
+                    LlmMessage.User("", listOf(LlmImage("image/png", "QUJD"))),
+                ),
+            ),
+        )
+
+        val contents = Json.parseToJsonElement(capture.body).jsonObject["contents"]!!.jsonArray
+        val parts = contents[0].jsonObject["parts"]!!.jsonArray
+        assertEquals(2, parts.size)
+        assertEquals("看图", parts[0].jsonObject["text"]!!.jsonPrimitive.content)
+        val inline = parts[1].jsonObject["inlineData"]!!.jsonObject
+        assertEquals("image/png", inline["mimeType"]!!.jsonPrimitive.content)
+        assertEquals("QUJD", inline["data"]!!.jsonPrimitive.content)
+        // 仅图片消息只包含 inlineData 段。
+        val imageOnly = contents[2].jsonObject["parts"]!!.jsonArray
+        assertEquals(1, imageOnly.size)
+        assertTrue(imageOnly.single().jsonObject.containsKey("inlineData"))
     }
 
     @Test

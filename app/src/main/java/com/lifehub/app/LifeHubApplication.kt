@@ -73,6 +73,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import com.lifehub.app.backup.AutoBackupManager
 
 class LifeHubApplication : Application() {
 
@@ -481,6 +482,10 @@ class LifeHubApplication : Application() {
         )
     }
 
+    val autoBackupManager: AutoBackupManager by lazy {
+        AutoBackupManager(this, backupManager)
+    }
+
     private val migrationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private fun readBoundedText(input: InputStream, limit: Int): String? {
@@ -498,7 +503,11 @@ class LifeHubApplication : Application() {
         super.onCreate()
         AppLog.event(AppLog.Category.STARTUP, "application_created")
         // 尽早发现插件，避免无 UI 进程（闹钟、宿主服务）因注册表未加载而拒单。
-        migrationScope.launch { pluginRegistry.load() }
+        migrationScope.launch {
+            pluginRegistry.load()
+            // 插件数据就绪后检查定期自动本地备份（未到期会立即返回）。
+            runCatching { autoBackupManager.backupIfDue() }
+        }
         appUpdateManager.check(force = false)
         // 闹钟不跨进程保留以外的场景（首次授权、插件设置变更）在这里补一次排程。
         pluginScheduleManager.syncAllAsync()

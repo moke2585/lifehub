@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
+import androidx.core.net.toUri
 
 data class ApkPluginHandle(
     val pluginId: String,
@@ -187,7 +188,7 @@ class ApkPluginPackageSource(
     /** 拉起系统卸载界面；APK 插件只能由系统包管理器删除。 */
     fun requestUninstall(pluginId: String): Boolean {
         val handle = discover()[pluginId] ?: return false
-        val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:${handle.packageName}"))
+        val intent = Intent(Intent.ACTION_DELETE, "package:${handle.packageName}".toUri())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return runCatching {
             context.startActivity(intent)
@@ -451,7 +452,7 @@ class ApkPluginPackageSource(
     }
 
     private fun canReachProvider(authority: String): Boolean = runCatching {
-        resolver.acquireContentProviderClient(Uri.parse("content://$authority"))?.use { true }
+        resolver.acquireContentProviderClient("content://$authority".toUri())?.use { true }
             ?: false
     }.getOrDefault(false)
 
@@ -537,7 +538,7 @@ class ApkPluginPackageSource(
             return
         }
         val acquired = runCatching {
-            resolver.acquireContentProviderClient(Uri.parse("content://$authority"))
+            resolver.acquireContentProviderClient("content://$authority".toUri())
                 ?.use { true } ?: false
         }
         if (acquired.getOrNull() != true) {
@@ -826,7 +827,7 @@ class ApkPluginPackageSource(
     private fun callRaw(authority: String, method: String, argument: String?): Bundle? {
         val started = System.nanoTime()
         val result = runCatching {
-            resolver.call(Uri.parse("content://$authority"), method, argument, null)
+            resolver.call("content://$authority".toUri(), method, argument, null)
         }.onFailure { error ->
             log("apk_plugin_call_failed authority=$authority method=$method error=${error.message}")
         }.getOrNull()

@@ -1,9 +1,15 @@
 package com.lifehub.app.ui
 
 import android.Manifest
+import android.app.Activity
+import android.app.AlarmManager
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -78,9 +84,14 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.lifehub.app.LifeHubApplication
 import com.lifehub.app.R
+import com.lifehub.app.host.HostNotificationSender
+import com.lifehub.app.host.NotificationAvailability
+import com.lifehub.app.plugin.CapabilityUpgrade
 import com.lifehub.app.plugin.PluginRegistryState
 import com.lifehub.app.plugin.PluginRegistryViewModel
 import com.lifehub.app.plugin.apk.ApkLaunchBlock
@@ -96,6 +107,8 @@ import com.lifehub.pluginapi.PluginCapabilities
 import com.lifehub.pluginapi.PluginDataResult
 import com.lifehub.pluginapi.PluginDescriptor
 import com.lifehub.pluginapi.PluginStatus
+import androidx.core.net.toUri
+import androidx.compose.ui.platform.LocalWindowInfo
 
 private const val HOME_TAB = "home"
 internal const val DEFAULT_SPLIT_RATIO = 0.42f
@@ -204,12 +217,15 @@ private fun pageStackTransition(direction: Int, reduceMotion: Boolean): ContentT
 fun LifeHubApp(
     viewModel: PluginRegistryViewModel = viewModel(),
     updateViewModel: AppUpdateViewModel = viewModel(),
+    openPluginRequest: String? = null,
+    onOpenPluginHandled: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val standaloneIds by viewModel.standaloneIds.collectAsStateWithLifecycle()
     val quarantinedIds by viewModel.quarantinedIds.collectAsStateWithLifecycle()
     val apkLaunchBlocks by viewModel.apkLaunchBlocks.collectAsStateWithLifecycle()
     val aiRefreshTokens by viewModel.aiRefreshTokens.collectAsStateWithLifecycle()
+    val capabilityUpgrades by viewModel.capabilityUpgrades.collectAsStateWithLifecycle()
     val appUpdateState by updateViewModel.state.collectAsStateWithLifecycle()
     val importState by viewModel.importState.collectAsStateWithLifecycle()
     val importLauncher = rememberLauncherForActivityResult(
@@ -260,6 +276,11 @@ fun LifeHubApp(
             onCheckAppUpdate = updateViewModel::check,
             onInstallAppUpdate = updateViewModel::downloadAndInstall,
             aiRefreshTokens = aiRefreshTokens,
+            openPluginRequest = openPluginRequest,
+            onOpenPluginHandled = onOpenPluginHandled,
+            capabilityUpgrades = capabilityUpgrades,
+            onAcceptCapabilityUpgrade = viewModel::acceptCapabilityUpgrade,
+            onDeclineCapabilityUpgrade = viewModel::declineCapabilityUpgrade,
         )
     }
 
@@ -293,6 +314,11 @@ private fun PluginShell(
     onCheckAppUpdate: (Boolean) -> Unit,
     onInstallAppUpdate: () -> Unit,
     aiRefreshTokens: Map<String, Int>,
+    openPluginRequest: String? = null,
+    onOpenPluginHandled: () -> Unit = {},
+    capabilityUpgrades: List<CapabilityUpgrade> = emptyList(),
+    onAcceptCapabilityUpgrade: (String) -> Unit = {},
+    onDeclineCapabilityUpgrade: (String) -> Unit = {},
 ) {
     val tabs = remember(plugins, standaloneIds) {
         plugins.filter { it.status == PluginStatus.ENABLED && it.pluginId in standaloneIds }
@@ -306,6 +332,23 @@ private fun PluginShell(
         }
     }
     BackHandler(enabled = selectedTabId != HOME_TAB) { selectedTabId = HOME_TAB }
+
+    // 点通知直达插件：独立标签的插件直接切到对应标签；其余先回首页，由 PluginRoutes 打开页面或详情。
+    LaunchedEffect(openPluginRequest, plugins, standaloneIds) {
+        val target = openPluginRequest ?: return@LaunchedEffect
+        val descriptor = plugins.firstOrNull { it.pluginId == target }
+        if (descriptor == null) {
+            onOpenPluginHandled()
+            return@LaunchedEffect
+        }
+        if (descriptor.status == PluginStatus.ENABLED && target in standaloneIds) {
+            selectedTabId = target
+            onOpenPluginHandled()
+        } else if (selectedTabId != HOME_TAB) {
+            selectedTabId = HOME_TAB
+            homeResetToken += 1
+        }
+    }
 
     val themeStore = LocalThemePreferenceStore.current
     var showAppearance by remember { mutableStateOf(false) }
@@ -439,11 +482,17 @@ private fun PluginShell(
                         onOpenMarket = { marketOpen = true },
                         backupOpen = backupOpen,
                         onCloseBackup = { backupOpen = false },
+                        onOpenBackup = { backupOpen = true },
                         aiSettingsOpen = aiSettingsOpen,
                         onCloseAiSettings = { aiSettingsOpen = false },
                         onOpenAiSettings = { aiSettingsOpen = true },
                         onOpenDrawer = { scope.launch { drawerState.open() } },
                         aiRefreshTokens = aiRefreshTokens,
+                        openPluginRequest = openPluginRequest,
+                        onOpenPluginHandled = onOpenPluginHandled,
+                        capabilityUpgrades = capabilityUpgrades,
+                        onAcceptCapabilityUpgrade = onAcceptCapabilityUpgrade,
+                        onDeclineCapabilityUpgrade = onDeclineCapabilityUpgrade,
                     )
                 } else {
                     val plugin = tabs.firstOrNull { it.pluginId == tabId }
@@ -533,11 +582,17 @@ private fun PluginRoutes(
     onOpenMarket: () -> Unit,
     backupOpen: Boolean,
     onCloseBackup: () -> Unit,
+    onOpenBackup: () -> Unit = {},
     aiSettingsOpen: Boolean,
     onCloseAiSettings: () -> Unit,
     onOpenAiSettings: () -> Unit,
     onOpenDrawer: () -> Unit,
     aiRefreshTokens: Map<String, Int>,
+    openPluginRequest: String? = null,
+    onOpenPluginHandled: () -> Unit = {},
+    capabilityUpgrades: List<CapabilityUpgrade> = emptyList(),
+    onAcceptCapabilityUpgrade: (String) -> Unit = {},
+    onDeclineCapabilityUpgrade: (String) -> Unit = {},
 ) {
     var selectedPluginId by rememberSaveable { mutableStateOf<String?>(null) }
     var pagePluginId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -551,9 +606,47 @@ private fun PluginRoutes(
     var searchReturn by rememberSaveable { mutableStateOf(false) }
     var marketPluginId by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
+    val notificationPrefs = remember {
+        context.getSharedPreferences("lifehub_notifications", Context.MODE_PRIVATE)
+    }
+    var notificationIssue by remember {
+        mutableStateOf(HostNotificationSender.availability(context))
+    }
+    var exactAlarmBlocked by remember {
+        mutableStateOf(isExactAlarmBlocked(context))
+    }
+    // 刷新通知与精确闹钟状态；刚从系统设置允许「闹钟和提醒」时，把已有提醒重排为精确闹钟。
+    val refreshHostPermissionState: () -> Unit = {
+        notificationIssue = HostNotificationSender.availability(context)
+        val blocked = isExactAlarmBlocked(context)
+        if (exactAlarmBlocked && !blocked) {
+            (context.applicationContext as? LifeHubApplication)
+                ?.pluginScheduleManager
+                ?.syncAllAsync()
+        }
+        exactAlarmBlocked = blocked
+    }
+    // 从系统设置返回时重新检查：通知权限、渠道或精确闹钟恢复后首页提示立即消失。
+    LifecycleResumeEffect(Unit) {
+        refreshHostPermissionState()
+        onPauseOrDispose { }
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { _ ->
+        notificationPrefs.edit { putBoolean(KEY_NOTIFICATION_REQUESTED, true) }
+        refreshHostPermissionState()
+    }
     val hostPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
-    ) { }
+    ) { results ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            Manifest.permission.POST_NOTIFICATIONS in results
+        ) {
+            notificationPrefs.edit { putBoolean(KEY_NOTIFICATION_REQUESTED, true) }
+            refreshHostPermissionState()
+        }
+    }
     val requestHostPermissions: (PluginDescriptor) -> Unit = { descriptor ->
         val capabilityIds = descriptor.manifest?.capabilities.orEmpty().map { it.id }.toSet()
         val wanted = buildList {
@@ -573,6 +666,48 @@ private fun PluginRoutes(
         }
         if (wanted.isNotEmpty()) {
             hostPermissionLauncher.launch(wanted.toTypedArray())
+        }
+    }
+    val notificationPlugins = remember(plugins) {
+        plugins.filter { descriptor ->
+            descriptor.status == PluginStatus.ENABLED &&
+                descriptor.manifest?.capabilities?.any { capability ->
+                    capability.id == PluginCapabilities.NOTIFICATION_SEND ||
+                        capability.id == PluginCapabilities.NOTIFICATION_SCHEDULE
+                } == true
+        }
+    }
+    val schedulePlugins = remember(plugins) {
+        plugins.filter { descriptor ->
+            descriptor.status == PluginStatus.ENABLED &&
+                descriptor.manifest?.capabilities?.any { capability ->
+                    capability.id == PluginCapabilities.NOTIFICATION_SCHEDULE
+                } == true
+        }
+    }
+    // 插件早已启用但从未询问过通知权限（老用户/升级场景）：首次检测到主动请求一次。
+    LaunchedEffect(notificationPlugins.isNotEmpty(), notificationIssue) {
+        if (notificationPlugins.isEmpty()) return@LaunchedEffect
+        if (notificationIssue != NotificationAvailability.PERMISSION_MISSING) return@LaunchedEffect
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return@LaunchedEffect
+        if (notificationPrefs.getBoolean(KEY_NOTIFICATION_REQUESTED, false)) return@LaunchedEffect
+        notificationPrefs.edit { putBoolean(KEY_NOTIFICATION_REQUESTED, true) }
+        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    val fixNotification: () -> Unit = {
+        val issue = HostNotificationSender.availability(context)
+        notificationIssue = issue
+        if (issue == NotificationAvailability.PERMISSION_MISSING &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            canRequestNotificationPermission(
+                context = context,
+                requestedOnce = notificationPrefs.getBoolean(KEY_NOTIFICATION_REQUESTED, false),
+            )
+        ) {
+            notificationPrefs.edit { putBoolean(KEY_NOTIFICATION_REQUESTED, true) }
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else if (issue != NotificationAvailability.AVAILABLE) {
+            openNotificationSettings(context)
         }
     }
     val searchPrefs = remember {
@@ -643,6 +778,37 @@ private fun PluginRoutes(
             marketPluginId = null
             onCloseMarket()
         }
+    }
+
+    // 通知点击直达：打开目标插件入口页；未启用或不可用则进入插件详情。
+    LaunchedEffect(openPluginRequest, plugins) {
+        val target = openPluginRequest ?: return@LaunchedEffect
+        val descriptor = plugins.firstOrNull { it.pluginId == target }
+        if (descriptor == null) {
+            onOpenPluginHandled()
+            return@LaunchedEffect
+        }
+        searchOpen = false
+        searchQuery = ""
+        searchScopeId = ""
+        searchReturn = false
+        aiOpen = false
+        onCloseAiSettings()
+        onCloseBackup()
+        onCloseMarket()
+        marketPluginId = null
+        pendingEnable = null
+        if (descriptor.status == PluginStatus.ENABLED && descriptor.isOpenable) {
+            recordRecentPlugin(target)
+            pageStartId = null
+            pageStartParams = emptyMap()
+            pagePluginId = target
+            selectedPluginId = null
+        } else {
+            pagePluginId = null
+            selectedPluginId = target
+        }
+        onOpenPluginHandled()
     }
 
     val requestToggle: (String, Boolean) -> Unit = { pluginId, enabled ->
@@ -824,6 +990,10 @@ private fun PluginRoutes(
                             onStandaloneChange(targetPlugin.pluginId, enabled)
                         },
                         onBack = { selectedPluginId = null },
+                        onOpenBackup = {
+                            selectedPluginId = null
+                            onOpenBackup()
+                        },
                         onOpenPage = {
                             if (targetPlugin.isOpenable) {
                                 pageStartId = null
@@ -876,6 +1046,16 @@ private fun PluginRoutes(
                 onRetryApkDiscovery = onRetryApkDiscovery,
                 onOpenDrawer = onOpenDrawer,
                 aiRefreshTokens = aiRefreshTokens,
+                notificationIssue = if (notificationPlugins.isNotEmpty()) {
+                    notificationIssue.takeUnless {
+                        it == NotificationAvailability.AVAILABLE
+                    }
+                } else {
+                    null
+                },
+                onFixNotification = fixNotification,
+                showExactAlarmHint = schedulePlugins.isNotEmpty() && exactAlarmBlocked,
+                onFixExactAlarm = { openExactAlarmSettings(context) },
             )
         }
     }
@@ -889,6 +1069,20 @@ private fun PluginRoutes(
                 pendingEnable = null
             },
             onDismiss = { pendingEnable = null },
+        )
+    }
+
+    // 插件升级后新增能力：逐个确认；同意即增量授权，不同意则停用并撤销授权。
+    val capabilityUpgrade = capabilityUpgrades.firstOrNull()
+    if (pendingEnable == null && capabilityUpgrade != null) {
+        val upgradedDescriptor = plugins.firstOrNull { it.pluginId == capabilityUpgrade.pluginId }
+        CapabilityUpgradeDialog(
+            upgrade = capabilityUpgrade,
+            onAccept = {
+                onAcceptCapabilityUpgrade(capabilityUpgrade.pluginId)
+                if (upgradedDescriptor != null) requestHostPermissions(upgradedDescriptor)
+            },
+            onDecline = { onDeclineCapabilityUpgrade(capabilityUpgrade.pluginId) },
         )
     }
 }
@@ -937,7 +1131,9 @@ private fun PluginPageHost(
     // 分栏收起时暂时保留右侧页面，等淡出动画结束再恢复单栏。
     var closingPane by remember { mutableStateOf<PageRoute?>(null) }
     var paneClosing by remember { mutableStateOf(false) }
-    val wideLayout = LocalConfiguration.current.screenWidthDp >= 840
+    // 用窗口实际宽度判断宽屏，分屏/折叠屏旋转时也会即时生效。
+    val windowWidth = LocalWindowInfo.current.containerSize.width
+    val wideLayout = with(LocalDensity.current) { windowWidth.toDp() } >= 840.dp
     val actionWithRevision: suspend (PluginActionRequest) -> PluginActionResult = { request ->
         val result = onAction(request)
         if (result is PluginActionResult.Refresh || result is PluginActionResult.Navigate) {
@@ -1217,12 +1413,118 @@ private fun PluginPagePane(
     )
 }
 
+private const val KEY_NOTIFICATION_REQUESTED = "requested"
+
+/** 是否还能弹出系统通知权限对话框：从未请求过，或用户拒绝过但仍允许再次询问。 */
+private fun canRequestNotificationPermission(context: Context, requestedOnce: Boolean): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+    if (!requestedOnce) return true
+    var current: Context? = context
+    while (current is ContextWrapper) {
+        if (current is Activity) {
+            return current.shouldShowRequestPermissionRationale(
+                Manifest.permission.POST_NOTIFICATIONS,
+            )
+        }
+        current = current.baseContext
+    }
+    return false
+}
+
+/** 打开系统的应用通知设置页（权限被永久拒绝或通知开关/渠道被关闭时使用）。 */
+private fun openNotificationSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+    if (runCatching { context.startActivity(intent) }.isSuccess) return
+    val fallback = Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.fromParts("package", context.packageName, null),
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(fallback) }
+}
+
+/** Android 12+ 默认不授予精确闹钟权限；未授予时定时提醒只能走窗口闹钟（最多延迟约 15 分钟）。 */
+private fun isExactAlarmBlocked(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+    val manager = context.getSystemService(AlarmManager::class.java) ?: return false
+    return !manager.canScheduleExactAlarms()
+}
+
+/** 打开系统「闹钟和提醒」设置页，允许 LifeHub 使用精确闹钟。 */
+private fun openExactAlarmSettings(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    val intent = Intent(
+        Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+        "package:${context.packageName}".toUri(),
+    )
+    if (runCatching { context.startActivity(intent) }.isSuccess) return
+    val fallback = Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        "package:${context.packageName}".toUri(),
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(fallback) }
+}
+
+@Composable
+private fun CapabilityUpgradeDialog(
+    upgrade: CapabilityUpgrade,
+    onAccept: () -> Unit,
+    onDecline: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = {},
+        title = {
+            Text(stringResource(R.string.capability_upgrade_title, upgrade.displayName))
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = stringResource(R.string.capability_upgrade_message),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                upgrade.addedCapabilities.forEach { capability ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "• ${capabilityLabel(capability.id)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        if (capability.reason.isNotBlank()) {
+                            Text(
+                                text = capability.reason,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onAccept) {
+                Text(stringResource(R.string.capability_upgrade_accept))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDecline) {
+                Text(
+                    text = stringResource(R.string.capability_upgrade_decline),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        },
+    )
+}
+
 @Composable
 private fun CapabilityConsentDialog(
     descriptor: PluginDescriptor,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val needsNotification = descriptor.manifest?.capabilities.orEmpty().any { capability ->
+        capability.id == PluginCapabilities.NOTIFICATION_SEND ||
+            capability.id == PluginCapabilities.NOTIFICATION_SCHEDULE
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -1252,6 +1554,13 @@ private fun CapabilityConsentDialog(
                             )
                         }
                     }
+                }
+                if (needsNotification) {
+                    Text(
+                        text = stringResource(R.string.capability_consent_notification_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         },

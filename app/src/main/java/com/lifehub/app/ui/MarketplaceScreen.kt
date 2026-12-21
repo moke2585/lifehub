@@ -74,6 +74,7 @@ import com.lifehub.app.ui.theme.staggeredAppearance
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.core.net.toUri
 
 @Composable
 fun MarketplaceRoute(
@@ -553,7 +554,7 @@ private fun MarketplaceDetailScreen(
                     onClick = {
                         runCatching {
                             context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(entry.plugin.repo)),
+                                Intent(Intent.ACTION_VIEW, entry.plugin.repo.toUri()),
                             )
                         }
                     },
@@ -787,7 +788,7 @@ private fun PermissionDialog(onDismiss: () -> Unit) {
                         context.startActivity(
                             Intent(
                                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                Uri.parse("package:${context.packageName}"),
+                                "package:${context.packageName}".toUri(),
                             ),
                         )
                     }

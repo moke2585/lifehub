@@ -24,8 +24,26 @@ private val TOOL_MARKUP = Regex(
 /** 去掉标记后只剩这些字符时，说明正文是工具参数的尾巴而不是给人看的内容。 */
 private val TOOL_NOISE_CHARS = charArrayOf('{', '}', '[', ']', '<', '>', '"', '\'', ',', ':', ';', '`')
 
+/** 模型写进正文的工具调用块：整个块对用户不可见。 */
+private val TOOL_CALL_BLOCK = Regex(
+    """<[\s\u200B\u200C\u200D\uFEFF]*tool_call[^>]*>[\s\S]*?</[\s\u200B\u200C\u200D\uFEFF]*tool_call\s*>""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** 尚未闭合的工具调用开头：流式输出中等到后续增量补全前先隐藏。 */
+private val TOOL_CALL_OPEN_TAIL = Regex(
+    """<[\s\u200B\u200C\u200D\uFEFF]*tool_call[^>]*>[\s\S]*$""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** 流末尾还没写完的开始标记（如 `<tool_ca`），等待下一个增量补全。 */
+private const val TOOL_CALL_TAG = "tool_call"
+
 sealed interface AiChatMessage {
-    data class User(val text: String) : AiChatMessage
+    data class User(
+        val text: String,
+        val images: List<LlmImage> = emptyList(),
+    ) : AiChatMessage
 
     data class Assistant(
         val text: String,
@@ -88,6 +106,12 @@ data class AiAuditEvent(
  *
  * 实例按串行方式使用；宿主 ViewModel 需要保证同一时间只有一个 send/confirm/cancel。
  */
+/** 可持久化的完整会话快照：界面消息与发给模型的上下文各存一份。 */
+data class AiConversationSnapshot(
+    val messages: List<AiChatMessage> = emptyList(),
+    val llmMessages: List<LlmMessage> = emptyList(),
+)
+
 class AiConversationEngine(
     private val executor: PluginToolExecutor,
     private val llm: LlmClient,
@@ -111,17 +135,22 @@ class AiConversationEngine(
     val messages: List<AiChatMessage>
         get() {
             val snapshot = messageList.toList()
-            val draft = draftText
-            return if (draftActive && draft.isNotEmpty()) {
+            val draft = if (draftActive) visibleDraftText(draftText) else ""
+            return if (draft.isNotEmpty()) {
                 snapshot + AiChatMessage.Assistant(draft)
             } else {
                 snapshot
             }
         }
 
-    /** 是否正在流式生成（草稿尚未收尾），供 UI 区分草稿与最终消息。 */
+    /**
+     * 是否正在展示可见的流式草稿。
+     *
+     * 模型先输出工具标记、正文尚未出现时返回 false，让 UI 继续显示「思考中」占位，
+     * 避免草稿被过滤后气泡空白闪烁。
+     */
     val streaming: Boolean
-        get() = draftActive
+        get() = draftActive && visibleDraftText(draftText).isNotEmpty()
 
     /** 当前待确认的写操作；用于确认卡片持久化。 */
     val pendingConfirmation: AiChatMessage.ConfirmationRequest?
@@ -192,7 +221,7 @@ class AiConversationEngine(
     }
 
     /**
-     * 发送用户消息并进入模型循环。
+     * 发送用户消息并进入模型循环；[images] 为随消息附带的图片（可为空）。
      *
      * [onUpdate] 在流式增量到达时回调（可能在 IO 线程），[stopped] 返回 true 时尽快结束本轮并保留已输出文本。
      */
@@ -200,14 +229,32 @@ class AiConversationEngine(
         userText: String,
         onUpdate: () -> Unit = {},
         stopped: () -> Boolean = { false },
+        images: List<LlmImage> = emptyList(),
     ): AiTurnResult {
-        if (userText.isBlank()) return fail("消息不能为空")
+        validateUserInput(userText, images)?.let { return fail(it) }
         if (pending != null) return fail("请先确认或取消待处理的写操作")
         this.onUpdate = onUpdate
         this.stopped = stopped
-        messageList += AiChatMessage.User(userText)
-        llmMessages += LlmMessage.User(userText)
+        messageList += AiChatMessage.User(userText, images)
+        llmMessages += LlmMessage.User(userText, images)
+        // 用户消息立即上屏，不等首个流式增量，避免长首包期间界面停在旧状态。
+        onUpdate()
         return runToolLoop(0)
+    }
+
+    /** 校验用户输入：允许只发图片；限制图片数量、MIME 类型与单张体积。 */
+    private fun validateUserInput(text: String, images: List<LlmImage>): String? {
+        if (text.isBlank() && images.isEmpty()) return "消息不能为空"
+        if (images.size > LlmImage.MAX_IMAGES_PER_MESSAGE) {
+            return "每条消息最多附带 ${LlmImage.MAX_IMAGES_PER_MESSAGE} 张图片"
+        }
+        images.forEach { image ->
+            if (!LlmImage.MIME_PATTERN.matches(image.mimeType)) return "图片格式不支持"
+            if (image.base64.isBlank() || image.base64.length > LlmImage.MAX_BASE64_CHARS) {
+                return "图片内容为空或超过大小限制"
+            }
+        }
+        return null
     }
 
     suspend fun confirm(
@@ -222,6 +269,8 @@ class AiConversationEngine(
         this.onUpdate = onUpdate
         this.stopped = stopped
         pending = null
+        // 确认卡片先收起可用状态，再执行写操作。
+        onUpdate()
 
         val refreshed = try {
             executor.authorizedTools()
@@ -280,6 +329,7 @@ class AiConversationEngine(
         this.onUpdate = onUpdate
         this.stopped = stopped
         pending = null
+        onUpdate()
         return rejectPending(
             current,
             PluginToolErrorCode.CONFIRMATION_REQUIRED,
@@ -292,6 +342,63 @@ class AiConversationEngine(
         llmMessages.clear()
         pending = null
         finishDraft()
+    }
+
+    /** 导出当前会话快照（不含流式草稿与待确认卡片）。 */
+    fun exportSnapshot(): AiConversationSnapshot = AiConversationSnapshot(
+        messages = messageList.filterNot { it is AiChatMessage.ConfirmationRequest },
+        llmMessages = llmMessages.toList(),
+    )
+
+    /** 进程重建后恢复会话：只在当前引擎为空且没有待确认操作时生效。 */
+    fun restoreSnapshot(snapshot: AiConversationSnapshot): Boolean {
+        if (messageList.isNotEmpty() || llmMessages.isNotEmpty() || pending != null) return false
+        if (snapshot.messages.isEmpty() && snapshot.llmMessages.isEmpty()) return false
+        messageList.addAll(snapshot.messages)
+        llmMessages.addAll(snapshot.llmMessages)
+        return true
+    }
+
+    /**
+     * 重新生成最后一条用户消息的回复；[replacementText] 非空时替换该用户消息（编辑重发）。
+     * 待确认操作为空才能执行；上一轮成功执行过写操作（修改/删除数据）时拒绝，避免重复写入。
+     */
+    suspend fun regenerate(
+        replacementText: String? = null,
+        onUpdate: () -> Unit = {},
+        stopped: () -> Boolean = { false },
+    ): AiTurnResult {
+        if (pending != null) return fail("请先确认或取消待处理的写操作")
+        val lastUserIndex = messageList.indexOfLast { it is AiChatMessage.User }
+        if (lastUserIndex < 0) return fail("没有可重新生成的消息")
+        if (lastUserIndex == messageList.lastIndex) return fail("还没有可重新生成的回复")
+        val wroteData = messageList.subList(lastUserIndex + 1, messageList.size).any { item ->
+            item is AiChatMessage.ToolStatus && item.errorCode == null &&
+                (item.riskLevel == PluginToolRisk.MUTATE || item.riskLevel == PluginToolRisk.DESTRUCTIVE)
+        }
+        if (wroteData) return fail("上一轮执行过写操作，不能重新生成")
+        val lastUser = messageList[lastUserIndex] as AiChatMessage.User
+        val userText = replacementText?.trim().orEmpty().ifEmpty { lastUser.text }
+        // 编辑重发只改文字，保留原消息附带的图片。
+        val images = lastUser.images
+        validateUserInput(userText, images)?.let { return fail(it) }
+        // 回滚最后一段（含原用户消息），再按新的或原文重新进入模型循环。
+        while (messageList.size > lastUserIndex) {
+            messageList.removeAt(messageList.size - 1)
+        }
+        val llmUserIndex = llmMessages.indexOfLast { it is LlmMessage.User }
+        if (llmUserIndex >= 0) {
+            while (llmMessages.size > llmUserIndex) {
+                llmMessages.removeAt(llmMessages.size - 1)
+            }
+        }
+        this.onUpdate = onUpdate
+        this.stopped = stopped
+        messageList += AiChatMessage.User(userText, images)
+        llmMessages += LlmMessage.User(userText, images)
+        // 回显用户消息后再进入模型循环。
+        onUpdate()
+        return runToolLoop(0)
     }
 
     private suspend fun runToolLoop(round: Int): AiTurnResult {
@@ -367,9 +474,44 @@ class AiConversationEngine(
      * 这类内容对用户没有意义——去掉标记后若只剩括号引号等噪声就整段丢弃，否则保留正文。
      */
     private fun visibleToolRoundText(text: String): String {
-        val stripped = TOOL_MARKUP.replace(text, "").trim()
+        val stripped = stripToolMarkup(text).trim()
         if (stripped.isEmpty()) return ""
         return if (stripped.all { it.isWhitespace() || it in TOOL_NOISE_CHARS }) "" else stripped
+    }
+
+    /**
+     * 去掉正文里的工具调用块与标记（含流式尾部尚未闭合的部分）。
+     * 只影响给用户看的文本，进入模型上下文的原始正文保持原样。
+     */
+    private fun stripToolMarkup(text: String): String {
+        if (!text.contains(TOOL_CALL_TAG, ignoreCase = true)) {
+            // 仍可能处于 `<tool_ca` 这类未写完的开始标记阶段
+            return stripPartialToolTag(text)
+        }
+        var cleaned = TOOL_CALL_BLOCK.replace(text, "")
+        cleaned = TOOL_CALL_OPEN_TAIL.replace(cleaned, "")
+        cleaned = TOOL_MARKUP.replace(cleaned, "")
+        return stripPartialToolTag(cleaned)
+    }
+
+    /** 截掉末尾形如 `<tool_ca` 的半截开始标记，等下一个增量补齐后再统一处理。 */
+    private fun stripPartialToolTag(text: String): String {
+        val lastLt = text.lastIndexOf('<')
+        if (lastLt < 0) return text
+        // 不跳过空白：正文里的比较符号（如 "x < t"）不能误判成半截标记。
+        val tail = text.substring(lastLt + 1).trimEnd().lowercase()
+        if (tail.isEmpty() || tail.length > TOOL_CALL_TAG.length) return text
+        return if (TOOL_CALL_TAG.startsWith(tail)) text.substring(0, lastLt) else text
+    }
+
+    /** 流式草稿的可见文本：隐藏工具标记，纯参数残片时视为不可见。 */
+    private fun visibleDraftText(raw: String): String {
+        if (raw.isEmpty()) return ""
+        val stripped = stripToolMarkup(raw)
+        if (stripped == raw) return raw
+        val trimmed = stripped.trim()
+        if (trimmed.isEmpty()) return ""
+        return if (trimmed.all { it.isWhitespace() || it in TOOL_NOISE_CHARS }) "" else trimmed
     }
 
     /** 丢弃流式草稿；正式消息由调用方按原有规则追加。 */

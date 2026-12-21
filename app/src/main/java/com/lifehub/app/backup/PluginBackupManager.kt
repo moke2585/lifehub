@@ -48,7 +48,11 @@ class PluginBackupManager(
         return "lifehub-backup-$timestamp.lifehub.zip"
     }
 
-    fun export(password: CharArray): ByteArray {
+    /** 导出口令加密的备份容器。 */
+    fun export(password: CharArray): ByteArray = BackupCrypto.encrypt(buildArchive(), password)
+
+    /** 生成未加密的备份 ZIP；由调用方决定是否再套口令容器或内部密钥加密。 */
+    fun buildArchive(): ByteArray {
         val descriptors = pluginProvider()
             .filter { descriptor ->
                 descriptor.manifest != null &&
@@ -127,16 +131,41 @@ class PluginBackupManager(
                     "${BackupLimits.MAX_ARCHIVE_BYTES / 1024 / 1024} MB",
             )
         }
-        return BackupCrypto.encrypt(zip, password)
+        return zip
     }
 
-    fun preview(password: CharArray, container: ByteArray): BackupPreview {
-        val plain = BackupCrypto.decrypt(container, password)
+    /**
+     * 预览备份文件：自动识别是否经过口令加密。
+     * 加密备份必须提供口令；未加密备份忽略口令直接校验。
+     */
+    fun preview(password: CharArray?, container: ByteArray): BackupPreview {
+        val encrypted = BackupCrypto.isEncrypted(container)
+        val plain = if (encrypted) {
+            if (password == null || password.isEmpty()) {
+                throw BackupException("该备份已加密，请输入备份口令")
+            }
+            BackupCrypto.decrypt(container, password)
+        } else {
+            if (container.size > BackupLimits.MAX_ARCHIVE_BYTES) {
+                throw BackupException("备份文件超过大小上限")
+            }
+            container
+        }
+        return previewPlain(plain).copy(encrypted = encrypted)
+    }
+
+    /** 预览已解密的 ZIP 归档，供自动本地备份（内部密钥加密）恢复复用。 */
+    fun previewPlain(plain: ByteArray): BackupPreview {
         if (plain.size > BackupLimits.MAX_ARCHIVE_BYTES) {
             throw BackupException("解压后的备份超过大小上限")
         }
-
-        val entries = readZip(plain)
+        val entries = try {
+            readZip(plain)
+        } catch (error: BackupException) {
+            throw error
+        } catch (error: Exception) {
+            throw BackupException("不是有效的 LifeHub 备份文件", error)
+        }
         verifyChecksums(entries)
 
         val archive = decode<BackupArchive>(

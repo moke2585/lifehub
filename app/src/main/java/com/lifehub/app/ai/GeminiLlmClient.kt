@@ -221,7 +221,21 @@ class GeminiLlmClient(
             when (message) {
                 is LlmMessage.User -> {
                     role = "user"
-                    parts = mutableListOf(buildJsonObject { put("text", message.text) })
+                    parts = mutableListOf<JsonElement>().apply {
+                        if (message.text.isNotBlank()) {
+                            add(buildJsonObject { put("text", message.text) })
+                        }
+                        message.images.forEach { image ->
+                            add(
+                                buildJsonObject {
+                                    putJsonObject("inlineData") {
+                                        put("mimeType", image.mimeType)
+                                        put("data", image.base64)
+                                    }
+                                },
+                            )
+                        }
+                    }
                 }
 
                 is LlmMessage.Assistant -> {

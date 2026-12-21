@@ -1,5 +1,6 @@
 package com.lifehub.app
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -10,6 +11,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -19,6 +22,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import com.lifehub.app.core.AppLog
+import com.lifehub.app.host.HostNotificationSender
 import com.lifehub.app.plugin.art.LocalPluginArtRepository
 import com.lifehub.app.ui.LifeHubApp
 import com.lifehub.app.ui.theme.LifeHubTheme
@@ -29,10 +33,14 @@ import com.lifehub.app.ui.theme.ThemePreferenceStore
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    /** 通知点击带来的待打开插件；Compose 侧消费后清空。 */
+    private val pendingPluginOpen: MutableState<String?> = mutableStateOf(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        consumeOpenPluginIntent(intent)
         AppLog.event(AppLog.Category.STARTUP, "main_activity_created")
         val app = application as LifeHubApplication
         setContent {
@@ -78,10 +86,29 @@ class MainActivity : ComponentActivity() {
                     LocalReduceMotion provides reduceMotion,
                     LocalPluginArtRepository provides artRepository,
                 ) {
-                    LifeHubApp()
+                    LifeHubApp(
+                        openPluginRequest = pendingPluginOpen.value,
+                        onOpenPluginHandled = { pendingPluginOpen.value = null },
+                    )
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeOpenPluginIntent(intent)
+    }
+
+    /** 取出并移除「打开插件」附加参数，避免配置变更重建时重复触发。 */
+    private fun consumeOpenPluginIntent(intent: Intent?) {
+        if (intent == null) return
+        val pluginId = intent.getStringExtra(HostNotificationSender.EXTRA_OPEN_PLUGIN_ID)
+            ?.takeIf { it.isNotBlank() }
+            ?: return
+        intent.removeExtra(HostNotificationSender.EXTRA_OPEN_PLUGIN_ID)
+        pendingPluginOpen.value = pluginId
     }
 
     override fun onResume() {

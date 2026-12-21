@@ -96,6 +96,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import com.lifehub.app.BuildConfig
 import com.lifehub.app.R
+import com.lifehub.app.host.NotificationAvailability
 import com.lifehub.app.plugin.PluginRegistryState
 import com.lifehub.app.plugin.apk.ApkLaunchBlock
 import com.lifehub.app.plugin.apk.ApkRestrictionReason
@@ -152,6 +153,10 @@ fun HomeScreen(
     onOpenMarket: (() -> Unit)? = null,
     onOpenAi: (() -> Unit)? = null,
     aiRefreshTokens: Map<String, Int> = emptyMap(),
+    notificationIssue: NotificationAvailability? = null,
+    onFixNotification: () -> Unit = {},
+    showExactAlarmHint: Boolean = false,
+    onFixExactAlarm: () -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier,
@@ -212,6 +217,10 @@ fun HomeScreen(
                 onRetryApkDiscovery = onRetryApkDiscovery,
                 onOpenMarket = onOpenMarket,
                 aiRefreshTokens = aiRefreshTokens,
+                notificationIssue = notificationIssue,
+                onFixNotification = onFixNotification,
+                showExactAlarmHint = showExactAlarmHint,
+                onFixExactAlarm = onFixExactAlarm,
                 modifier = contentModifier,
             )
         }
@@ -713,6 +722,10 @@ private fun PluginHomeContent(
     onRetryApkDiscovery: () -> Unit = {},
     onOpenMarket: (() -> Unit)? = null,
     aiRefreshTokens: Map<String, Int> = emptyMap(),
+    notificationIssue: NotificationAvailability? = null,
+    onFixNotification: () -> Unit = {},
+    showExactAlarmHint: Boolean = false,
+    onFixExactAlarm: () -> Unit = {},
 ) {
     val groups = remember(plugins) { groupPluginsForHome(plugins) }
     val context = LocalContext.current
@@ -805,6 +818,21 @@ private fun PluginHomeContent(
                     enabledCount = enabledCount,
                     otherCount = otherCount,
                 )
+            }
+
+            if (notificationIssue != null) {
+                item {
+                    NotificationPermissionCard(
+                        issue = notificationIssue,
+                        onFix = onFixNotification,
+                    )
+                }
+            }
+
+            if (showExactAlarmHint) {
+                item {
+                    ExactAlarmHintCard(onFix = onFixExactAlarm)
+                }
             }
 
             if (apkLaunchBlocks.isNotEmpty()) {
@@ -1049,6 +1077,96 @@ private fun PluginHomeContent(
             onDismiss = { showLaunchGuide = false },
         )
     }
+}
+
+/** 通用首页提示卡：图标 + 标题 + 说明 + 右侧操作按钮，整卡可点。 */
+@Composable
+private fun HostHintCard(
+    @DrawableRes icon: Int,
+    title: String,
+    message: String,
+    actionLabel: String,
+    onClick: () -> Unit,
+    containerColor: Color = MaterialTheme.colorScheme.tertiaryContainer,
+    contentColor: Color = MaterialTheme.colorScheme.onTertiaryContainer,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = LifeHubExpressiveShapes.tool,
+        colors = CardDefaults.cardColors(
+            containerColor = containerColor,
+            contentColor = contentColor,
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = LifeHubSpacing.lg, vertical = LifeHubSpacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painter = painterResource(icon),
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(modifier = Modifier.width(LifeHubSpacing.sm))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.xxs),
+            ) {
+                Text(text = title, style = MaterialTheme.typography.titleSmall)
+                Text(text = message, style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(modifier = Modifier.width(LifeHubSpacing.sm))
+            TextButton(onClick = onClick) {
+                Text(actionLabel)
+            }
+        }
+    }
+}
+
+/** 首页通知权限提示卡：有插件需要通知但权限或通知开关不可用时显示。 */
+@Composable
+private fun NotificationPermissionCard(
+    issue: NotificationAvailability,
+    onFix: () -> Unit,
+) {
+    val permissionMissing = issue == NotificationAvailability.PERMISSION_MISSING
+    HostHintCard(
+        icon = R.drawable.ic_notification,
+        title = stringResource(R.string.notification_permission_title),
+        message = stringResource(
+            if (permissionMissing) {
+                R.string.notification_permission_message_permission
+            } else {
+                R.string.notification_permission_message_disabled
+            },
+        ),
+        actionLabel = stringResource(
+            if (permissionMissing) {
+                R.string.notification_permission_action_request
+            } else {
+                R.string.notification_permission_action_settings
+            },
+        ),
+        onClick = onFix,
+    )
+}
+
+/** 首页精确闹钟提示卡：未开启「闹钟和提醒」时定时提醒可能延迟。 */
+@Composable
+private fun ExactAlarmHintCard(onFix: () -> Unit) {
+    HostHintCard(
+        icon = R.drawable.ic_clock,
+        title = stringResource(R.string.exact_alarm_hint_title),
+        message = stringResource(R.string.exact_alarm_hint_message),
+        actionLabel = stringResource(R.string.exact_alarm_hint_action),
+        onClick = onFix,
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    )
 }
 
 @Composable

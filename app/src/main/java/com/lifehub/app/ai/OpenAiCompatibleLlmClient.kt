@@ -1,6 +1,7 @@
 package com.lifehub.app.ai
 
 import com.lifehub.aiharness.LlmClient
+import com.lifehub.aiharness.LlmImage
 import com.lifehub.aiharness.LlmMessage
 import com.lifehub.aiharness.LlmRequest
 import com.lifehub.aiharness.LlmResponse
@@ -296,7 +297,31 @@ class OpenAiCompatibleLlmClient(
     private fun LlmMessage.toJson(): JsonObject = when (this) {
         is LlmMessage.User -> buildJsonObject {
             put("role", "user")
-            put("content", text)
+            if (images.isEmpty()) {
+                put("content", text)
+            } else {
+                // 带图片时 content 必须是分段数组；纯文本保持字符串，兼容不支持多模态的服务商。
+                putJsonArray("content") {
+                    if (text.isNotBlank()) {
+                        add(
+                            buildJsonObject {
+                                put("type", "text")
+                                put("text", text)
+                            },
+                        )
+                    }
+                    images.forEach { image ->
+                        add(
+                            buildJsonObject {
+                                put("type", "image_url")
+                                putJsonObject("image_url") {
+                                    put("url", image.toDataUrl())
+                                }
+                            },
+                        )
+                    }
+                }
+            }
         }
 
         is LlmMessage.Assistant -> buildJsonObject {
@@ -363,6 +388,8 @@ class OpenAiCompatibleLlmClient(
             argumentsJson = arguments.ifBlank { "{}" },
         )
     }
+
+    private fun LlmImage.toDataUrl(): String = "data:$mimeType;base64,$base64"
 
     private fun jsonText(element: JsonElement): String = when (element) {
         is JsonPrimitive -> element.contentOrNull.orEmpty()

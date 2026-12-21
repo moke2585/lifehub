@@ -20,6 +20,15 @@ object BackupCrypto {
     private val MAGIC = byteArrayOf('L'.code.toByte(), 'I'.code.toByte(), 'F'.code.toByte(), 'E'.code.toByte(), 'H'.code.toByte(), 'U'.code.toByte(), 'B'.code.toByte(), '1'.code.toByte())
     private const val MAX_HEADER_CHUNK = 64
 
+    /** 是否带有 LifeHub 口令加密容器头（用于区分未加密的明文 ZIP 备份）。 */
+    fun isEncrypted(container: ByteArray): Boolean {
+        if (container.size < MAGIC.size) return false
+        for (index in MAGIC.indices) {
+            if (container[index] != MAGIC[index]) return false
+        }
+        return true
+    }
+
     fun encrypt(plain: ByteArray, password: CharArray): ByteArray {
         require(password.size >= BackupLimits.MIN_PASSWORD_LENGTH) {
             "口令至少需要 ${BackupLimits.MIN_PASSWORD_LENGTH} 个字符"

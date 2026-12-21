@@ -188,12 +188,14 @@ TravelApkProvider  ──Binder──>  HostApiProvider
   notify                          ├─ 校验 callingPackage 对应已发现插件
   insertCalendarEvent             ├─ 校验能力声明与用户授权
   capturePhoto                    ├─ NotificationManager / CalendarContract
-                                  └─ HostCameraActivity → 系统相机
+  shareFile                       ├─ HostCameraActivity → 系统相机
+                                  └─ 复制插件只读 URI → 宿主 FileProvider → 系统分享面板
 ```
 
 - 发现 action：`com.lifehub.host.apk.PROVIDER`；authority 由插件查询获得，不写死。
 - 宿主按 `callingPackage` 反查已发现的 APK 插件，并调用 `PluginCapabilityBroker` 复核启用状态、manifest 声明与授权。
 - 通知、日历直接执行；摄像头由 `HostCameraActivity` 调起系统相机，通过插件传入的 mutable `PendingIntent` 异步回传临时图片 URI。
+- 文件分享由宿主代发：插件进程没有可见 Activity，直接 `startActivity` 会被 Android 10+ 后台启动限制拦截；插件用自身 FileProvider 暴露只读 URI 并授权给宿主，宿主复制到自身 cache 后再调起系统分享面板（`ui.action`，上限 8 MiB）。
 - 完整方法、模型与限制见 [插件 API 参考第 9 节](api.md#9-宿主设备服务apk-插件)。
 
 ## 11. 后续
