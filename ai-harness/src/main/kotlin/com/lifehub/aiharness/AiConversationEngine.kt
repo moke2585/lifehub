@@ -5,6 +5,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.time.DayOfWeek
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 
 const val DEFAULT_AI_SYSTEM_PROMPT = """你是 LifeHub 的 AI 助手 Hubby。
@@ -119,6 +122,8 @@ class AiConversationEngine(
     private val maxToolRounds: Int = DEFAULT_MAX_TOOL_ROUNDS,
     private val maxToolCallsPerRound: Int = DEFAULT_MAX_TOOL_CALLS_PER_ROUND,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
+    /** 每轮请求时读取当前时间，保证跨过午夜后系统提示里的日期仍然准确。 */
+    private val nowProvider: () -> ZonedDateTime = { ZonedDateTime.now() },
     private val audit: (AiAuditEvent) -> Unit = {},
 ) {
     private val messageList = mutableListOf<AiChatMessage>()
@@ -421,7 +426,7 @@ class AiConversationEngine(
         val response = try {
             llm.stream(
                 request = LlmRequest(
-                    systemPrompt = systemPrompt,
+                    systemPrompt = systemPromptWithCurrentTime(),
                     messages = llmMessages.toList(),
                     tools = tools.map { it.toLlmTool() },
                 ),
@@ -473,6 +478,44 @@ class AiConversationEngine(
      * 工具调用轮次的正文：模型常把工具标记残片（如 `}`、`</tool_call>`）写进正文，
      * 这类内容对用户没有意义——去掉标记后若只剩括号引号等噪声就整段丢弃，否则保留正文。
      */
+    /**
+     * 在系统提示末尾追加当前日期、星期与时间。
+     *
+     * 模型本身不知道真实日期，涉及“今天”“本月”或写入日期参数时容易凭训练数据猜测；
+     * 每轮请求都重新取时间，跨天后也能给出正确日期。
+     */
+    private fun systemPromptWithCurrentTime(): String {
+        val now = nowProvider()
+        val date = now.toLocalDate()
+        val weekday = when (date.dayOfWeek) {
+            DayOfWeek.MONDAY -> "星期一"
+            DayOfWeek.TUESDAY -> "星期二"
+            DayOfWeek.WEDNESDAY -> "星期三"
+            DayOfWeek.THURSDAY -> "星期四"
+            DayOfWeek.FRIDAY -> "星期五"
+            DayOfWeek.SATURDAY -> "星期六"
+            DayOfWeek.SUNDAY -> "星期日"
+        }
+        return buildString {
+            append(systemPrompt.trimEnd())
+            append("\n\n当前日期：")
+            append(date)
+            append("（")
+            append(weekday)
+            append("）")
+            append("\n当前时间：")
+            append(now.toLocalTime().format(TIME_FORMATTER))
+            append("（时区：")
+            append(now.zone.id)
+            append("）")
+            append(
+                "\n涉及“今天”“明天”“昨天”“本周”“本月”等相对日期时，" +
+                    "必须以上述当前日期和时间为准进行换算；写入日期使用 YYYY-MM-DD 格式，" +
+                    "月份使用 YYYY-MM 格式，不要凭猜测填写日期。",
+            )
+        }
+    }
+
     private fun visibleToolRoundText(text: String): String {
         val stripped = stripToolMarkup(text).trim()
         if (stripped.isEmpty()) return ""
@@ -789,6 +832,10 @@ class AiConversationEngine(
     }
 
     private fun newId(): String = idGenerator().ifBlank { UUID.randomUUID().toString() }
+
+    private companion object {
+        val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+    }
 
     private fun PluginToolDescriptor.toLlmTool(): LlmTool = LlmTool(
         name = modelName,

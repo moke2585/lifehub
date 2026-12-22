@@ -5,6 +5,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.UUID
 
 class AiConversationEngineTest {
@@ -73,11 +75,13 @@ class AiConversationEngineTest {
         llm: FakeLlm,
         audit: (AiAuditEvent) -> Unit = {},
         idGenerator: () -> String = { UUID.randomUUID().toString() },
+        nowProvider: () -> ZonedDateTime = { ZonedDateTime.now() },
     ): AiConversationEngine = AiConversationEngine(
         executor = executor,
         llm = llm,
         audit = audit,
         idGenerator = idGenerator,
+        nowProvider = nowProvider,
     )
 
     private fun completed(result: AiTurnResult): String {
@@ -351,6 +355,34 @@ class AiConversationEngineTest {
         assertTrue(prompt.contains("不可信数据"))
         assertTrue(prompt.contains("不得"))
         assertTrue(llm.requests[1].messages.last() is LlmMessage.Tool)
+    }
+
+    @Test
+    fun systemPromptIncludesCurrentDateFromProvider() = runBlocking {
+        val tool = descriptor()
+        val executor = FakeExecutor(listOf(tool))
+        val llm = FakeLlm(
+            mutableListOf(
+                LlmResponse.Assistant("", listOf(call(tool))),
+                LlmResponse.Assistant("完成"),
+            ),
+        )
+        val engine = engine(
+            executor = executor,
+            llm = llm,
+            nowProvider = {
+                ZonedDateTime.of(2026, 12, 22, 9, 30, 0, 0, ZoneId.of("Asia/Shanghai"))
+            },
+        )
+
+        completed(engine.send("把今天的花费记下来"))
+
+        val prompt = llm.requests.first().systemPrompt
+        assertTrue(prompt.contains("当前日期：2026-12-22（星期二）"))
+        assertTrue(prompt.contains("当前时间：09:30（时区：Asia/Shanghai）"))
+        assertTrue(prompt.contains("YYYY-MM-DD"))
+        // 同一轮工具调用后的再次请求也应带有日期信息。
+        assertTrue(llm.requests[1].systemPrompt.contains("当前日期：2026-12-22"))
     }
 
     @Test
