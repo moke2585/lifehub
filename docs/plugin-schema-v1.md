@@ -25,7 +25,7 @@
 
 - `pageId` 必须与 manifest 中的页面 id 一致。
 - `title` 显示在宿主顶部栏，最长 120 字符。
-- `topBarActions` 可选，最多 4 个，显示在顶部栏右侧；`icon` 支持 `add`、`trash`、`chart`、`notes`、`search`、`loans`、`settings`，`action` 支持普通动作与 `confirm`。声明顺序从左到右，最后一个最靠右。
+- `topBarActions` 可选，最多 5 个（含 `add` 浮动按钮），显示在顶部栏右侧；`icon` 支持 `add`、`trash`、`chart`、`notes`、`search`、`loans`、`settings`，`action` 支持普通动作与 `confirm`。声明顺序从左到右，最后一个最靠右。
 - `icon` 为 `add` 的顶栏动作由宿主提升为右下角 FAB（主创建动作），不再占用顶部栏位置；页面内容底部会自动预留安全距离。其余图标仍在顶部栏。
 - 宽屏（≥840dp）下，只有「摘要 + 列表」形态的页面会拆成两栏：记录列表必须是最后一个节点，且它之前存在指标、周期导航、图表或筛选器等摘要节点。表单页、选择页保持单列，纯表单页的最大宽度收窄到 560dp。**该启发式只对 v1 生效**；v2 页面用 `pane` 节点显式声明分栏。
 - 宽屏单列页面里的 `button` 按内容宽度左对齐（200–360dp），窄屏仍然拉满整行。
@@ -111,7 +111,8 @@
 - 指标可选 `tone`，宿主据此给数值与单色进度条着色（收入绿、支出红）。指标可选 `consumedRatio`（0..1 的已消耗比例）：非 null 时宿主改为绘制双色进度条，左侧红色表示已消耗、右侧绿色表示剩余，交界处带短渐变过渡，此时忽略 `ratio`；用于预算等“越用越少”的场景。
 - 数据源还可返回 `periodLabel`（周期导航显示当前范围）、`bars`（柱状图：标签、展示值、0..1 比例）、`segments`（环图分类：标签、展示值、0..1 比例，最多 8 个）与 `chartTotal`（环图中心总额）。
 - 数据源可返回 `fieldValues`（最多 64 项，值上限 500 字符）回填页面输入，用于设置页展示已保存的值：宿主只写入页面已声明、导航参数未给出且用户尚未改动的输入 id，选项类节点要求值在选项内；开关写 `"true"`/`"false"`，`timePicker` 写 `HH:mm`，`slider` 写数值文本。
-- `barChart` 可选 `action`：用户点选柱子后可点击“查看明细”，宿主以 `barLabel`、`barValue`、`barIndex` 作为附加参数触发动作；未提供时只展示金额。
+- `barChart` 可选 `action`：用户点选柱子后可点击“查看明细”，宿主以 `barLabel`、`barValue`、`barIndex` 作为附加参数触发动作；未提供时只展示金额。可选 `showStyleToggle: true` 在卡片内显示柱状图/折线图切换（默认柱状图，旧宿主忽略该字段）。
+- `section` / `title` / `input` / `switch` / `chips` / `dateWheel` / `timePicker` 可选 `help`：在标签旁显示浅色小问号，点击以浮层展示功能说明；旧宿主忽略该字段，不影响页面加载。
 - `metrics`、`barChart`、`donutChart`、`recordList`、`geoMap`、`periodNav` 与 `iconGrid` 可以使用同一个 `sourceId`，宿主只加载一次；第一个指标作为摘要卡的大号结余，其余显示为支出/收入两列并带比例条。
 - `iconGrid` 的数据源使用条目的 `title` 作为分类名、`leadingText` 作为图标，按返回顺序排列为 `columns` 列网格；点击普通单元格把值写入本地输入，不重新请求数据；条目带 `clickAction` 时改为执行该动作，可用于放置“自定义/新建”入口；`maxItems` 大于 0 时截断展示。种类超过 `collapsedRows` 行时默认折叠，网格下方出现带下三角的“展开”按钮，展开后变为“收起”；当前选中项位于折叠区外时自动展开。`manageAction` 渲染为网格下方的管理按钮。
 - `calendar` 的数据源在 `PluginDataResult.calendar` 返回 `PluginCalendarData`：`month`（`yyyy-MM`）、`weekdays`（7 项）、`days`（28–42 项，含相邻月份补位）与 `legend`。每个 `PluginCalendarDay` 含 `date`、`day`、`inMonth`、`today`、`marks`（最多 2 条）与无障碍 `label`；`PluginCalendarMark` 用 `tone`（`primary`/`secondary`/`tertiary`/`error`/`neutral`，宿主映射到主题角色，插件不能自定义颜色）与 `style`（`solid`/`outlined`/`dashed`/`dot`）描述样式，`rangeStart`/`rangeEnd` 声明连续区间的起止，宿主据此把相邻格子连成色带并在两端收口，行首行尾自动收口。点选日期时宿主附带 `date` 参数触发 `dayAction`。

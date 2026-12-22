@@ -27,6 +27,7 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -123,6 +124,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -180,6 +182,7 @@ import com.lifehub.pluginapi.PluginAction
 import com.lifehub.pluginapi.PluginActionRequest
 import com.lifehub.pluginapi.PluginActionResult
 import com.lifehub.pluginapi.PluginBannerTone
+import com.lifehub.pluginapi.PluginBar
 import com.lifehub.pluginapi.PluginButtonEmphasis
 import com.lifehub.pluginapi.PluginCalendarData
 import com.lifehub.pluginapi.PluginCalendarDay
@@ -381,14 +384,23 @@ fun PluginPageRenderer(
     }
 
     fun trigger(action: PluginAction, extraParams: Map<String, String> = emptyMap()) {
-        val missing = requiredInputs.filter { input ->
-            inputValues[input.id].isNullOrBlank()
+        // 导航类动作不消费表单输入，不能被必填/格式校验拦截（例如预算页的“存钱罐”入口）。
+        val missing = if (action is PluginAction.Host) {
+            requiredInputs.filter { input ->
+                inputValues[input.id].isNullOrBlank()
+            }
+        } else {
+            emptyList()
         }
-        val invalid = PluginPageFields.inputs(visibleNodes).mapNotNull { input ->
-            val validation = input.validation ?: return@mapNotNull null
-            val value = inputValues[input.id].orEmpty()
-            val message = validation.failureMessage(value) ?: return@mapNotNull null
-            input to message
+        val invalid = if (action is PluginAction.Host) {
+            PluginPageFields.inputs(visibleNodes).mapNotNull { input ->
+                val validation = input.validation ?: return@mapNotNull null
+                val value = inputValues[input.id].orEmpty()
+                val message = validation.failureMessage(value) ?: return@mapNotNull null
+                input to message
+            }
+        } else {
+            emptyList()
         }
         // 先清掉上一次的内联错误，再写入本轮结果，避免旧提示残留。
         inputErrors.clear()
@@ -570,15 +582,21 @@ private fun RenderNode(
         }
     }
     when (node) {
-        is PluginNode.Title -> Text(
-            text = node.text,
-            style = when (node.level) {
-                1 -> MaterialTheme.typography.headlineSmall
-                2 -> MaterialTheme.typography.titleLarge
-                else -> MaterialTheme.typography.titleMedium
-            },
-            modifier = Modifier.semantics { heading() },
-        )
+        is PluginNode.Title -> Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
+        ) {
+            Text(
+                text = node.text,
+                style = when (node.level) {
+                    1 -> MaterialTheme.typography.headlineSmall
+                    2 -> MaterialTheme.typography.titleLarge
+                    else -> MaterialTheme.typography.titleMedium
+                },
+                modifier = Modifier.semantics { heading() },
+            )
+            HelpBadge(help = node.help)
+        }
 
         is PluginNode.Text -> {
             // 短文本当作分区标题，长句当作说明文字，避免提示语抢走标题层级。
@@ -640,10 +658,16 @@ private fun RenderNode(
             verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.md),
         ) {
             node.title?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.titleMedium,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
+                ) {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    HelpBadge(help = node.help)
+                }
             }
             children(node.children)
         }
@@ -955,7 +979,15 @@ private fun PluginInputField(
         modifier = Modifier
             .fillMaxWidth()
             .focusRequester(focusRequester),
-        label = { Text(label) },
+        label = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
+            ) {
+                Text(label)
+                HelpBadge(help = node.help)
+            }
+        },
         placeholder = node.placeholder
             .takeIf { it.isNotBlank() }
             ?.let { hint -> { Text(hint) } },
@@ -1539,11 +1571,17 @@ private fun PluginDateWheel(
             modifier = Modifier.padding(LifeHubSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm),
         ) {
-            Text(
-                text = node.label,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
+            ) {
+                Text(
+                    text = node.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                HelpBadge(help = node.help)
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(
                     modifier = Modifier.weight(1f),
@@ -2130,8 +2168,12 @@ private fun PluginBarChartView(
         }
     }
     var selectedIndex by remember(bars) { mutableStateOf<Int?>(null) }
+    // 切换样式不随数据刷新重置，默认柱状图。
+    var lineMode by remember { mutableStateOf(false) }
     val selectedBar = selectedIndex?.let(bars::getOrNull)
-    val hint = stringResource(R.string.renderer_bar_tap_hint)
+    val hint = stringResource(
+        if (lineMode) R.string.renderer_line_tap_hint else R.string.renderer_bar_tap_hint,
+    )
     // 月份视图有 28–31 根柱子：收窄列宽，让更多日期在首屏可见。
     val compact = bars.size > 12
     val columnWidth = when {
@@ -2146,10 +2188,30 @@ private fun PluginBarChartView(
             modifier = Modifier.padding(LifeHubSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.md),
         ) {
-            Text(
-                text = node.title,
-                style = MaterialTheme.typography.titleMedium,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = node.title,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                if (node.showStyleToggle) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        ChartStyleOption(
+                            text = stringResource(R.string.renderer_chart_bar_style),
+                            selected = !lineMode,
+                            onClick = { lineMode = false },
+                        )
+                        ChartStyleOption(
+                            text = stringResource(R.string.renderer_chart_line_style),
+                            selected = lineMode,
+                            onClick = { lineMode = true },
+                        )
+                    }
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -2185,77 +2247,261 @@ private fun PluginBarChartView(
                     }
                 }
             }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm)) {
-                itemsIndexed(bars) { index, bar ->
-                    val selected = selectedIndex == index
-                    val description = stringResource(
-                        R.string.renderer_bar_detail,
-                        bar.label,
-                        bar.value,
-                    )
-                    Column(
-                        modifier = Modifier
-                            .width(columnWidth)
-                            .height(132.dp)
-                            .background(
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.surfaceContainerHighest
-                                } else {
-                                    Color.Transparent
-                                },
-                                shape = RoundedCornerShape(16.dp),
-                            )
-                            .selectable(
-                                selected = selected,
-                                role = Role.Button,
-                                onClick = {
-                                    selectedIndex = if (selected) null else index
-                                },
-                            )
-                            .semantics { contentDescription = description },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Bottom,
-                    ) {
-                        // 默认只显示柱形，点选后再显示金额，避免与「点选查看金额」的交互重复。
-                        if (selected) {
-                            Text(
-                                text = bar.value,
-                                style = MaterialTheme.typography.labelSmall.merge(
-                                    LifeHubType.tabularNumbers,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Box(
+            if (lineMode) {
+                PluginLineChartView(
+                    bars = bars,
+                    selectedIndex = selectedIndex,
+                    onSelect = { index ->
+                        selectedIndex = if (selectedIndex == index) null else index
+                    },
+                    growth = growth.value,
+                    columnWidth = columnWidth,
+                )
+            } else {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm)) {
+                    itemsIndexed(bars) { index, bar ->
+                        val selected = selectedIndex == index
+                        val description = stringResource(
+                            R.string.renderer_bar_detail,
+                            bar.label,
+                            bar.value,
+                        )
+                        Column(
                             modifier = Modifier
-                                .width(barWidth)
-                                .height(
-                                    (8 + 72 * bar.ratio.coerceIn(0f, 1f) * growth.value).dp,
-                                )
+                                .width(columnWidth)
+                                .height(132.dp)
                                 .background(
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(
-                                            MaterialTheme.colorScheme.primary,
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.surfaceContainerHighest
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                    shape = RoundedCornerShape(16.dp),
+                                )
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.Button,
+                                    onClick = {
+                                        selectedIndex = if (selected) null else index
+                                    },
+                                )
+                                .semantics { contentDescription = description },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Bottom,
+                        ) {
+                            // 默认只显示柱形，点选后再显示金额，避免与「点选查看金额」的交互重复。
+                            if (selected) {
+                                Text(
+                                    text = bar.value,
+                                    style = MaterialTheme.typography.labelSmall.merge(
+                                        LifeHubType.tabularNumbers,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(barWidth)
+                                    .height(
+                                        (8 + 72 * bar.ratio.coerceIn(0f, 1f) * growth.value).dp,
+                                    )
+                                    .background(
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(
+                                                MaterialTheme.colorScheme.primary,
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                            ),
+                                        ),
+                                        shape = RoundedCornerShape(
+                                            topStart = 11.dp,
+                                            topEnd = 11.dp,
+                                            bottomEnd = 4.dp,
+                                            bottomStart = 4.dp,
                                         ),
                                     ),
-                                    shape = RoundedCornerShape(
-                                        topStart = 11.dp,
-                                        topEnd = 11.dp,
-                                        bottomEnd = 4.dp,
-                                        bottomStart = 4.dp,
-                                    ),
-                                ),
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = bar.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = if (selected) FontWeight.SemiBold else null,
-                            maxLines = 1,
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = bar.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = if (selected) FontWeight.SemiBold else null,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 图表样式切换的小胶囊按钮（柱状图 / 折线图）。 */
+@Composable
+private fun ChartStyleOption(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val background = if (selected) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        Color.Transparent
+    }
+    val foreground = if (selected) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(background)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = foreground,
+            fontWeight = if (selected) FontWeight.SemiBold else null,
+            maxLines = 1,
+        )
+    }
+}
+
+/** 折线趋势图：与柱状图共享选中状态、提示与下钻动作，默认按柱状图展示。 */
+@Composable
+private fun PluginLineChartView(
+    bars: List<PluginBar>,
+    selectedIndex: Int?,
+    onSelect: (Int) -> Unit,
+    growth: Float,
+    columnWidth: Dp,
+) {
+    val scrollState = rememberScrollState()
+    val density = LocalDensity.current
+    val primary = MaterialTheme.colorScheme.primary
+    val gridColor = MaterialTheme.colorScheme.outlineVariant
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val labelSelectedColor = MaterialTheme.colorScheme.onSurface
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val fraction = growth.coerceIn(0f, 1f)
+
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        // 数据点较少时均分卡片宽度，点数多时保持最小列宽并可横向滑动。
+        val neededWidth = columnWidth * bars.size.toFloat()
+        val slot = if (neededWidth < maxWidth) maxWidth / bars.size.toFloat() else columnWidth
+        val totalWidth = slot * bars.size.toFloat()
+        val slotPx = with(density) { slot.toPx() }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(scrollState),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(totalWidth)
+                    .height(118.dp)
+                    .pointerInput(bars, slotPx) {
+                        detectTapGestures { offset ->
+                            val index = (offset.x / slotPx).toInt().coerceIn(0, bars.lastIndex)
+                            onSelect(index)
+                        }
+                    },
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val top = 10.dp.toPx()
+                    val bottom = size.height - 8.dp.toPx()
+                    val chartHeight = bottom - top
+                    drawLine(
+                        color = gridColor.copy(alpha = 0.5f),
+                        start = Offset(0f, bottom),
+                        end = Offset(size.width, bottom),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                    drawLine(
+                        color = gridColor.copy(alpha = 0.35f),
+                        start = Offset(0f, top + chartHeight / 2f),
+                        end = Offset(size.width, top + chartHeight / 2f),
+                        strokeWidth = 1.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 8f)),
+                    )
+                    val points = bars.mapIndexed { index, bar ->
+                        val ratio = bar.ratio.coerceIn(0f, 1f)
+                        Offset(
+                            x = slotPx * index + slotPx / 2f,
+                            y = bottom - chartHeight * ratio * fraction,
                         )
                     }
+                    if (points.size > 1) {
+                        val areaPath = Path().apply {
+                            moveTo(points.first().x, bottom)
+                            points.forEach { lineTo(it.x, it.y) }
+                            lineTo(points.last().x, bottom)
+                            close()
+                        }
+                        drawPath(
+                            path = areaPath,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    primary.copy(alpha = 0.26f),
+                                    primary.copy(alpha = 0.02f),
+                                ),
+                                startY = top,
+                                endY = bottom,
+                            ),
+                        )
+                        val linePath = Path().apply {
+                            moveTo(points.first().x, points.first().y)
+                            points.drop(1).forEach { lineTo(it.x, it.y) }
+                        }
+                        drawPath(
+                            path = linePath,
+                            color = primary,
+                            style = Stroke(
+                                width = 2.5.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round,
+                            ),
+                        )
+                    }
+                    points.forEachIndexed { index, point ->
+                        val selected = index == selectedIndex
+                        if (selected) {
+                            drawCircle(
+                                color = primary.copy(alpha = 0.18f),
+                                radius = 9.dp.toPx(),
+                                center = point,
+                            )
+                        }
+                        drawCircle(
+                            color = primary,
+                            radius = if (selected) 4.dp.toPx() else 2.5.dp.toPx(),
+                            center = point,
+                        )
+                        if (selected) {
+                            drawCircle(
+                                color = surfaceColor,
+                                radius = 1.6.dp.toPx(),
+                                center = point,
+                            )
+                        }
+                    }
+                }
+            }
+            Row(modifier = Modifier.width(totalWidth)) {
+                bars.forEachIndexed { index, bar ->
+                    val selected = index == selectedIndex
+                    Text(
+                        text = bar.label,
+                        modifier = Modifier.width(slot),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (selected) labelSelectedColor else labelColor,
+                        fontWeight = if (selected) FontWeight.SemiBold else null,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                    )
                 }
             }
         }
@@ -3140,11 +3386,17 @@ private fun PluginChips(
     onSelect: (String) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm)) {
-        Text(
-            text = node.label,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
+        ) {
+            Text(
+                text = node.label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            HelpBadge(help = node.help)
+        }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm)) {
             items(node.options, key = { it.value }) { option ->
                 FilterChip(
@@ -3251,11 +3503,17 @@ private fun PluginTimePickerField(
     val parsed = remember(value) { parseTimeValue(value) }
     var showDialog by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm)) {
-        Text(
-            text = node.label,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
+        ) {
+            Text(
+                text = node.label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            HelpBadge(help = node.help)
+        }
         OutlinedButton(
             onClick = { showDialog = true },
             modifier = Modifier.fillMaxWidth(),
@@ -4506,12 +4764,65 @@ private fun PluginSwitchField(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = node.label,
+        Row(
             modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyLarge,
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
+        ) {
+            Text(
+                text = node.label,
+                modifier = Modifier.weight(1f, fill = false),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            HelpBadge(help = node.help)
+        }
         LifeHubSwitch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+/**
+ * 标签旁的轻量说明入口：浅色小问号，点击弹出浮层说明。
+ * 问号靠左对齐，保证与标签的视觉间距始终为统一的 4dp（[LifeHubSpacing.xs]）；
+ * 触控区域保持 24×36dp，不因扩大热区而撑开文字间距；无说明文案时不渲染。
+ */
+@Composable
+private fun HelpBadge(help: String) {
+    if (help.isBlank()) return
+    var expanded by remember { mutableStateOf(false) }
+    val actionLabel = stringResource(R.string.renderer_help_action)
+    Box {
+        Box(
+            modifier = Modifier
+                .size(width = LifeHubSizes.icon, height = 36.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button) { expanded = true }
+                .semantics { contentDescription = actionLabel },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                text = "?",
+                style = MaterialTheme.typography.labelSmall.merge(
+                    androidx.compose.ui.text.TextStyle(
+                        fontSize = 11.sp,
+                        lineHeight = 11.sp,
+                    ),
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f),
+                fontWeight = FontWeight.Medium,
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.widthIn(max = 280.dp),
+        ) {
+            Text(
+                text = help,
+                modifier = Modifier.padding(horizontal = LifeHubSpacing.lg, vertical = LifeHubSpacing.md),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
     }
 }
 

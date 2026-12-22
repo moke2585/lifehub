@@ -115,8 +115,8 @@ object PluginPageValidator {
         }
 
         fun validateTopBarActions(actions: List<PluginTopBarAction>) {
-            if (actions.size > 4) {
-                report(PluginIssueCode.INVALID_SCHEMA, "顶栏动作最多 4 个")
+            if (actions.size > 5) {
+                report(PluginIssueCode.INVALID_SCHEMA, "顶栏动作最多 5 个（含浮动按钮）")
             }
             actions.forEach { action ->
                 if (action.icon !in PluginTopBarIcons.ALL) {

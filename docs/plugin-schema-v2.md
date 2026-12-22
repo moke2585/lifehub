@@ -111,6 +111,8 @@ python tools/generate_v1_pages.py --check
 |---|---|---|
 | `input` | `validation` | `{ min?, max?, minLength?, maxLength?, pattern?, message? }`；提交前校验，失败时宿主显示内联错误并阻止动作 |
 | `recordList` / `cardList` | `loadMoreAction`、`loadMoreLabel` | 列表末尾的「加载更多」；宿主触发时附带 `offset` 参数（当前已展示条目数） |
+| `barChart` | `showStyleToggle` | 为 `true` 时在卡片标题右侧显示「柱状图 / 折线图」切换，默认柱状图；旧宿主忽略该字段，按柱状图渲染 |
+| `section` / `title` / `input` / `switch` / `chips` / `dateWheel` / `timePicker` | `help` | 可选的功能说明文本。宿主在标签旁显示浅色小问号，点击弹出浮层展示说明，避免在页面正文堆放长段说明；旧宿主忽略该字段 |
 
 ### 数据源条目的 v2 字段
 

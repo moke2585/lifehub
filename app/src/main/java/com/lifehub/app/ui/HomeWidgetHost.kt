@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -403,7 +404,11 @@ private fun HomeWidgetCard(
             modifier = Modifier.padding(LifeHubSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // 标题行统一最小高度，避免右侧文字按钮把敏感小组件的标题与内容整体压低。
+            Row(
+                modifier = Modifier.heightIn(min = LifeHubSizes.icon),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 PluginIcon(
                     pluginId = ref.descriptor.pluginId,
                     manifest = manifest,
@@ -420,9 +425,13 @@ private fun HomeWidgetCard(
                     modifier = Modifier.weight(1f),
                 )
                 if (widget.sensitive && state is HomeWidgetState.Ready) {
-                    TextButton(
-                        onClick = { masked = !masked },
-                        contentPadding = PaddingValues(horizontal = LifeHubSpacing.xs, vertical = 0.dp),
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = LifeHubSizes.icon)
+                            .clip(MaterialTheme.shapes.extraSmall)
+                            .clickable(role = Role.Button) { masked = !masked }
+                            .padding(horizontal = LifeHubSpacing.sm),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = stringResource(
@@ -433,6 +442,7 @@ private fun HomeWidgetCard(
                                 },
                             ),
                             style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
                         )
                     }
                 }

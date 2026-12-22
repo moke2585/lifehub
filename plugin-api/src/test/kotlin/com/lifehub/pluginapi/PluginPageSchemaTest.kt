@@ -65,6 +65,61 @@ class PluginPageSchemaTest {
     }
 
     @Test
+    fun acceptsFiveTopBarActionsIncludingAdd() {
+        val actions = listOf(
+            """{"icon":"search","contentDescription":"搜索","action":{"type":"navigate","pageId":"about"}}""",
+            """{"icon":"chart","contentDescription":"统计","action":{"type":"navigate","pageId":"about"}}""",
+            """{"icon":"loans","contentDescription":"特殊账单","action":{"type":"navigate","pageId":"about"}}""",
+            """{"icon":"settings","contentDescription":"设置","action":{"type":"navigate","pageId":"about"}}""",
+            """{"icon":"add","contentDescription":"新建","action":{"type":"navigate","pageId":"about"}}""",
+        ).joinToString(",")
+        val issues = validate(pageJson(topBarActions = "[$actions]"))
+
+        assertTrue(issues.toString(), issues.isEmpty())
+    }
+
+    @Test
+    fun rejectsMoreThanFiveTopBarActions() {
+        val action = """{"icon":"search","contentDescription":"搜索","action":{"type":"navigate","pageId":"about"}}"""
+        val issues = validate(pageJson(topBarActions = "[${List(6) { action }.joinToString(",")}]"))
+
+        assertTrue(issues.any { it.code == PluginIssueCode.INVALID_SCHEMA })
+    }
+
+    @Test
+    fun parsesHelpTextOnCommonNodes() {
+        val nodes = """[
+            {"type":"section","title":"说明","help":"分区说明","children":[]},
+            {"type":"title","text":"标题","help":"标题说明"},
+            {"type":"input","id":"name","label":"名称","help":"输入说明"},
+            {"type":"switch","id":"flag","label":"开关","help":"开关说明"},
+            {"type":"chips","id":"choice","label":"选项","options":[{"label":"甲","value":"a"}],"help":"选项说明"},
+            {"type":"dateWheel","id":"date","label":"日期","help":"日期说明"},
+            {"type":"timePicker","id":"time","label":"时间","help":"时间说明"}
+        ]"""
+        val document = PluginPageParser.parse(pageJson(nodes = nodes)).getOrThrow()
+
+        assertEquals("分区说明", (document.nodes[0] as PluginNode.Section).help)
+        assertEquals("标题说明", (document.nodes[1] as PluginNode.Title).help)
+        assertEquals("输入说明", (document.nodes[2] as PluginNode.Input).help)
+        assertEquals("开关说明", (document.nodes[3] as PluginNode.Switch).help)
+        assertEquals("选项说明", (document.nodes[4] as PluginNode.Chips).help)
+        assertEquals("日期说明", (document.nodes[5] as PluginNode.DateWheel).help)
+        assertEquals("时间说明", (document.nodes[6] as PluginNode.TimePicker).help)
+    }
+
+    @Test
+    fun parsesBarChartStyleToggleOption() {
+        val document = PluginPageParser.parse(
+            pageJson(
+                nodes = """[{"type":"barChart","sourceId":"records","title":"趋势","showStyleToggle":true}]""",
+            ),
+        ).getOrThrow()
+        val chart = document.nodes.single() as PluginNode.BarChart
+        assertTrue(chart.showStyleToggle)
+    }
+
+    @Test
     fun rejectsUnknownTopBarIcon() {
         val issues = validate(
             pageJson(

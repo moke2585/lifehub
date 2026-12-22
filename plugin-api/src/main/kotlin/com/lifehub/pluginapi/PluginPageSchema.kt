@@ -14,7 +14,7 @@ data class PluginPageDocument(
     val pageId: String,
     val title: String,
     val nodes: List<PluginNode> = emptyList(),
-    /** 顶栏右侧的图标动作，最多 3 个，按声明顺序从右向左排列。 */
+    /** 顶栏右侧的图标动作，最多 5 个（其中 icon=add 渲染为右下角浮动按钮），按声明顺序排列。 */
     val topBarActions: List<PluginTopBarAction> = emptyList(),
 )
 
@@ -52,6 +52,8 @@ sealed class PluginNode {
     data class Title(
         val text: String,
         val level: Int = 1,
+        /** 可选的功能说明：在标题旁显示浅色小问号，点击展开浮层说明。 */
+        val help: String = "",
     ) : PluginNode()
 
     @Serializable
@@ -74,6 +76,8 @@ sealed class PluginNode {
     data class Section(
         val title: String? = null,
         val children: List<PluginNode> = emptyList(),
+        /** 可选的功能说明：在标题旁显示一个浅色小问号，点击后以浮层展示，不占用页面正文。 */
+        val help: String = "",
     ) : PluginNode()
 
     @Serializable
@@ -128,6 +132,8 @@ sealed class PluginNode {
         val label: String = "截止日期",
         val allowEmpty: Boolean = true,
         val emptyLabel: String = "未设置",
+        /** 可选的功能说明：在标签旁显示浅色小问号，点击展开浮层说明。 */
+        val help: String = "",
     ) : PluginNode()
 
     /** Emoji 图标选择；选中值写入同名输入。 */
@@ -151,6 +157,8 @@ sealed class PluginNode {
         val options: List<PluginChipOption>,
         val defaultValue: String? = null,
         val action: PluginAction? = null,
+        /** 可选的功能说明：在标签旁显示浅色小问号，点击展开浮层说明。 */
+        val help: String = "",
     ) : PluginNode()
 
     /** 单行分段选择，使用 M3 SegmentedButton，适合 2–4 个互斥选项。 */
@@ -181,6 +189,8 @@ sealed class PluginNode {
         /** 默认值，格式 `HH:mm`；为空时由宿主取当前时间。 */
         val defaultValue: String = "",
         val action: PluginAction? = null,
+        /** 可选的功能说明：在标签旁显示浅色小问号，点击展开浮层说明。 */
+        val help: String = "",
     ) : PluginNode()
 
     /**
@@ -252,6 +262,8 @@ sealed class PluginNode {
         val sourceId: String,
         val title: String = "趋势",
         val action: PluginAction? = null,
+        /** 为 true 时在图表卡片内提供柱状图/折线图切换，默认显示柱状图；旧宿主忽略该字段。 */
+        val showStyleToggle: Boolean = false,
     ) : PluginNode()
 
     /** 数据源提供的分类环图。 */
@@ -277,6 +289,8 @@ sealed class PluginNode {
         val autofocus: Boolean = false,
         /** v2：提交前校验；不通过时宿主显示内联错误并阻止动作。 */
         val validation: PluginInputValidation? = null,
+        /** 可选的功能说明：在标签旁显示浅色小问号，点击展开浮层说明。 */
+        val help: String = "",
     ) : PluginNode()
 
     /** 数据源提供的行政区划地图；点击区域时可携带区域参数触发动作。 */
@@ -380,6 +394,8 @@ sealed class PluginNode {
         val label: String,
         val defaultValue: Boolean = false,
         val action: PluginAction? = null,
+        /** 可选的功能说明：在标签旁显示浅色小问号，点击展开浮层说明。 */
+        val help: String = "",
     ) : PluginNode()
 
     /** v2：M3 滑块；选中值以字符串写入 id。 */

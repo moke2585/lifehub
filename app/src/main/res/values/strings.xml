@@ -267,8 +267,12 @@
     <string name="renderer_calendar_empty">暂无月历数据</string>
     <string name="renderer_chart_total">总支出</string>
     <string name="renderer_bar_tap_hint">点选柱子查看金额</string>
+    <string name="renderer_line_tap_hint">点选数据点查看金额</string>
     <string name="renderer_bar_detail">%1$s · %2$s</string>
     <string name="renderer_bar_drilldown">查看明细</string>
+    <string name="renderer_help_action">查看说明</string>
+    <string name="renderer_chart_bar_style">柱状图</string>
+    <string name="renderer_chart_line_style">折线图</string>
 
     <string name="plugin_missing_title">插件不存在</string>
     <string name="plugin_missing_message">该插件可能已被移除，或清单校验未通过。</string>
