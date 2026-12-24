@@ -45,6 +45,12 @@ object PluginApkProtocol {
     /** 定时任务：宿主到点回调插件，插件返回要发送的通知与下次触发时间。 */
     const val METHOD_SCHEDULED_TASK: String = "scheduledTask"
 
+    /**
+     * 局域网联机事件：宿主异步回调插件，插件返回要转发给对端的消息与需刷新的数据源。
+     * 旧插件未实现时宿主仅记录日志并忽略，不影响插件状态。
+     */
+    const val METHOD_LAN_EVENT: String = "lanEvent"
+
     /** 大响应分片：先返回传输 ID，宿主再按块拉取。 */
     const val METHOD_CHUNK: String = "chunk"
     const val METHOD_CHUNK_DONE: String = "chunkDone"

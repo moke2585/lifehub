@@ -22,6 +22,9 @@ object PluginCapabilities {
     /** 通过宿主向系统日历写入事件。 */
     const val CALENDAR_WRITE: String = "calendar.write"
 
+    /** 允许插件通过宿主创建或加入手机热点 / 局域网双人会话；插件不直接持有网络权限。 */
+    const val NETWORK_LAN: String = "network.lan"
+
     val supported: Set<String> = setOf(
         UI_ACTION,
         PRIVATE_STORAGE,
@@ -29,5 +32,6 @@ object PluginCapabilities {
         NOTIFICATION_SEND,
         NOTIFICATION_SCHEDULE,
         CALENDAR_WRITE,
+        NETWORK_LAN,
     )
 }

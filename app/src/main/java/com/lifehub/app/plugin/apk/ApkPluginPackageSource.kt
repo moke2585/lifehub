@@ -20,6 +20,8 @@ import com.lifehub.pluginapi.PluginApkTransfer
 import com.lifehub.pluginapi.PluginDataResult
 import com.lifehub.pluginapi.PluginDataSnapshot
 import com.lifehub.pluginapi.PluginDescriptor
+import com.lifehub.pluginapi.PluginLanEventRequest
+import com.lifehub.pluginapi.PluginLanEventResponse
 import com.lifehub.pluginapi.PluginManifestParser
 import com.lifehub.pluginapi.PluginPageDataRequest
 import com.lifehub.pluginapi.PluginPathRules
@@ -341,6 +343,26 @@ class ApkPluginPackageSource(
         val json = bundle.json() ?: return null
         return runCatching {
             PluginApkProtocol.json.decodeFromString<PluginScheduledTaskResult>(json)
+        }.getOrNull()
+    }
+
+    /**
+     * 局域网联机事件：插件未实现 `lanEvent`、调用异常或返回无效 JSON 时返回 null 并记日志，
+     * 与 [runScheduledTask] 保持相同的容错语义，不因此将插件标记为限制状态。
+     */
+    fun callLanEvent(pluginId: String, request: PluginLanEventRequest): PluginLanEventResponse? {
+        val handle = discover()[pluginId] ?: return null
+        val payload = PluginApkProtocol.json.encodeToString(request)
+        if (payload.toByteArray(Charsets.UTF_8).size > PluginApkProtocol.MAX_PAYLOAD_BYTES) {
+            log("apk_plugin_lan_event_too_large plugin=$pluginId")
+            return null
+        }
+        val bundle = call(handle, PluginApkProtocol.METHOD_LAN_EVENT, payload) ?: return null
+        val json = bundle.json() ?: return null
+        return runCatching {
+            PluginApkProtocol.json.decodeFromString<PluginLanEventResponse>(json)
+        }.onFailure { error ->
+            log("apk_plugin_lan_event_invalid plugin=$pluginId error=${error.message}")
         }.getOrNull()
     }
 

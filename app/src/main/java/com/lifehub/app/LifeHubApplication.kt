@@ -29,6 +29,9 @@ import com.lifehub.app.capability.PluginCapabilityBroker
 import com.lifehub.app.capability.PluginCapabilityGrantStore
 import com.lifehub.app.capability.SharedPreferencesCapabilityGrantStore
 import com.lifehub.app.core.AppLog
+import com.lifehub.app.host.lan.AndroidLanForegroundController
+import com.lifehub.app.host.lan.LanPluginEventInvoker
+import com.lifehub.app.host.lan.LanSessionManager
 import com.lifehub.app.host.schedule.PluginScheduleManager
 import com.lifehub.app.data.PluginStorageFactory
 import com.lifehub.app.data.SqlitePluginStorageFactory
@@ -64,9 +67,11 @@ import com.lifehub.app.plugins.FirstPartyPluginHandlers
 import com.lifehub.app.update.AppUpdateManager
 import com.lifehub.pluginapi.HostInfo
 import com.lifehub.pluginapi.PluginApiVersion
+import com.lifehub.pluginapi.PluginLifecycleEvent
 import com.lifehub.pluginapi.PluginLifecycleHandler
 import com.lifehub.pluginapi.PluginPathRules
 import com.lifehub.pluginapi.PluginSource
+import com.lifehub.pluginapi.PluginStatus
 import java.io.File
 import java.io.InputStream
 import kotlinx.coroutines.CoroutineScope
@@ -176,11 +181,31 @@ class LifeHubApplication : Application() {
             hostInfo = hostInfo,
             lifecycleHandler = PluginLifecycleHandler { pluginId, event ->
                 AppLog.event(AppLog.Category.PLUGIN, "lifecycle_${event.name}", pluginId)
+                if (event == PluginLifecycleEvent.DISABLE ||
+                    event == PluginLifecycleEvent.UNINSTALL ||
+                    event == PluginLifecycleEvent.INSTALL ||
+                    event == PluginLifecycleEvent.DELETE_DATA
+                ) {
+                    lanSessionManager.stopPlugin(pluginId)
+                }
             },
             quarantinedProvider = { pluginId -> pluginHealthMonitor.isQuarantined(pluginId) },
             log = { message -> AppLog.event(AppLog.Category.PLUGIN, message) },
-            onReload = { prunePluginArtCache() },
+            onReload = {
+                prunePluginArtCache()
+                reconcileLanSessions()
+            },
         )
+    }
+
+    private fun reconcileLanSessions() {
+        val enabledApkIds = (pluginRegistry.state.value as? PluginRegistryState.Ready)
+            ?.plugins
+            .orEmpty()
+            .filter { it.status == PluginStatus.ENABLED && it.source == PluginSource.EXTERNAL_APK }
+            .map { it.pluginId }
+            .toSet()
+        lanSessionManager.stopPluginsNotIn(enabledApkIds)
     }
 
     /** 插件美术资源（图标与页面顶部背景）的读取、安全解码与缓存。 */
@@ -259,6 +284,7 @@ class LifeHubApplication : Application() {
                 pluginRegistry.setEnabled(pluginId, false)
                 capabilityGrants.revokeAll(pluginId)
                 aiToolGrants.revokeAll(pluginId)
+                runCatching { lanSessionManager.stopPlugin(pluginId) }
                 AppLog.event(AppLog.Category.PLUGIN, "plugin_quarantined", pluginId)
             },
         )
@@ -295,6 +321,19 @@ class LifeHubApplication : Application() {
             apkPluginSource = apkPluginSource,
             registry = pluginRegistry,
             capabilityBroker = capabilityBroker,
+            scope = migrationScope,
+            log = { message -> AppLog.event(AppLog.Category.PLUGIN, message) },
+        )
+    }
+
+    /** 局域网双人联机会话：受控传输、前台保活与异步事件投递。 */
+    internal val lanSessionManager: LanSessionManager by lazy {
+        LanSessionManager(
+            eventInvoker = LanPluginEventInvoker { pluginId, request ->
+                apkPluginSource.callLanEvent(pluginId, request)
+            },
+            refreshPublisher = aiToolRefreshBus::publish,
+            foregroundController = AndroidLanForegroundController(this),
             scope = migrationScope,
             log = { message -> AppLog.event(AppLog.Category.PLUGIN, message) },
         )

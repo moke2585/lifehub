@@ -43,6 +43,23 @@ object PluginHostProtocol {
      */
     const val METHOD_SCHEDULE_SYNC: String = "scheduleSync"
 
+    /** 局域网双人联机：房主启动/停止服务、客户端加入/离开、统一收发与状态查询。 */
+    const val METHOD_LAN_HOST_START: String = "lanHostStart"
+    const val METHOD_LAN_HOST_STOP: String = "lanHostStop"
+    const val METHOD_LAN_CLIENT_JOIN: String = "lanClientJoin"
+    const val METHOD_LAN_CLIENT_LEAVE: String = "lanClientLeave"
+    const val METHOD_LAN_SEND: String = "lanSend"
+    const val METHOD_LAN_STATUS: String = "lanStatus"
+
+    /** 单条联机消息（UTF-8）上限。 */
+    const val MAX_LAN_MESSAGE_BYTES: Int = 64 * 1024
+
+    /** 单个房主会话允许的最大并发客户端数。 */
+    const val MAX_LAN_PEERS: Int = 4
+
+    /** 房间名称最大字符数。 */
+    const val MAX_LAN_ROOM_NAME_LENGTH: Int = 40
+
     /** Bundle 中的 JSON 字段名，与 [PluginApkProtocol] 保持一致。 */
     const val KEY_JSON: String = "json"
     const val KEY_OK: String = "ok"

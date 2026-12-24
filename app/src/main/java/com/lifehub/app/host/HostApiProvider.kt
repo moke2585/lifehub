@@ -10,9 +10,13 @@ import com.lifehub.app.LifeHubApplication
 import com.lifehub.app.capability.CapabilityDecision
 import com.lifehub.app.core.AppLog
 import com.lifehub.pluginapi.HostCameraCaptureResult
+import com.lifehub.pluginapi.HostLanJoinRequest
+import com.lifehub.pluginapi.HostLanSendRequest
+import com.lifehub.pluginapi.HostLanStartRequest
 import com.lifehub.pluginapi.PluginCapabilities
 import com.lifehub.pluginapi.PluginHostProtocol
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 
 /**
@@ -26,10 +30,13 @@ class HostApiProvider : ContentProvider() {
     /** 测试用：覆盖「调用方包名 → 插件 ID」的解析；为 null 时走真实发现流程。 */
     internal var callerPluginResolver: ((String) -> String?)? = null
 
+    /** 测试用：Robolectric 直接调用 ContentProvider 时覆盖 callingPackage。 */
+    internal var callingPackageOverride: String? = null
+
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
-        val caller = callingPackage ?: return hostError("无法识别调用方")
+        val caller = callingPackageOverride ?: callingPackage ?: return hostError("无法识别调用方")
         val override = callerPluginResolver
         val pluginId = if (override != null) {
             override(caller)
@@ -87,6 +94,48 @@ class HostApiProvider : ContentProvider() {
                     hostJson(PluginHostProtocol.json.encodeToString(result))
                 }
 
+                PluginHostProtocol.METHOD_LAN_HOST_START -> {
+                    requireCapability(app, pluginId, PluginCapabilities.NETWORK_LAN)
+                    val request = decodeHostRequest<HostLanStartRequest>(arg, "联机启动请求格式不正确")
+                    val result = app.lanSessionManager.startHost(pluginId, request)
+                        .getOrElse { throw HostApiException(it.message ?: "联机服务启动失败") }
+                    hostJson(PluginHostProtocol.json.encodeToString(result))
+                }
+
+                PluginHostProtocol.METHOD_LAN_HOST_STOP -> {
+                    requireCapability(app, pluginId, PluginCapabilities.NETWORK_LAN)
+                    val result = app.lanSessionManager.hostStop(pluginId)
+                    hostJson(PluginHostProtocol.json.encodeToString(result))
+                }
+
+                PluginHostProtocol.METHOD_LAN_CLIENT_JOIN -> {
+                    requireCapability(app, pluginId, PluginCapabilities.NETWORK_LAN)
+                    val request = decodeHostRequest<HostLanJoinRequest>(arg, "加入房间请求格式不正确")
+                    val result = app.lanSessionManager.join(pluginId, request)
+                        .getOrElse { throw HostApiException(it.message ?: "加入房间失败") }
+                    hostJson(PluginHostProtocol.json.encodeToString(result))
+                }
+
+                PluginHostProtocol.METHOD_LAN_CLIENT_LEAVE -> {
+                    requireCapability(app, pluginId, PluginCapabilities.NETWORK_LAN)
+                    val result = app.lanSessionManager.clientLeave(pluginId)
+                    hostJson(PluginHostProtocol.json.encodeToString(result))
+                }
+
+                PluginHostProtocol.METHOD_LAN_SEND -> {
+                    requireCapability(app, pluginId, PluginCapabilities.NETWORK_LAN)
+                    val request = decodeHostRequest<HostLanSendRequest>(arg, "联机消息请求格式不正确")
+                    val result = app.lanSessionManager.send(pluginId, request)
+                        .getOrElse { throw HostApiException(it.message ?: "发送失败") }
+                    hostJson(PluginHostProtocol.json.encodeToString(result))
+                }
+
+                PluginHostProtocol.METHOD_LAN_STATUS -> {
+                    requireCapability(app, pluginId, PluginCapabilities.NETWORK_LAN)
+                    val result = app.lanSessionManager.status(pluginId)
+                    hostJson(PluginHostProtocol.json.encodeToString(result))
+                }
+
                 else -> hostError("未知宿主方法：$method")
             }
         } catch (error: HostApiException) {
@@ -102,6 +151,10 @@ class HostApiProvider : ContentProvider() {
             hostError("宿主服务执行失败：${error.message ?: "未知错误"}")
         }
     }
+
+    private inline fun <reified T> decodeHostRequest(arg: String?, errorMessage: String): T =
+        runCatching { PluginHostProtocol.json.decodeFromString<T>(arg ?: "") }
+            .getOrElse { throw HostApiException(errorMessage) }
 
     private fun capturePhoto(app: LifeHubApplication, arg: String?, extras: Bundle?): Bundle {
         val pending = extras?.let {

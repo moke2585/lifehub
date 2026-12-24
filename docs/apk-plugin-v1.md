@@ -67,6 +67,7 @@ PluginRegistry                      TravelApkProvider
 | `importBackup` | `PluginDataSnapshot` JSON | `ok: Boolean` | 覆盖导入数据 |
 | `schedule` | `null` | `json: PluginSchedule` | 定时任务：是否启用与下次触发时间；未实现时宿主视为未启用 |
 | `scheduledTask` | `PluginScheduledTaskRequest` JSON | `json: PluginScheduledTaskResult` | 定时任务到点回调：返回通知内容与下次触发时间 |
+| `lanEvent` | `PluginLanEventRequest` JSON | `json: PluginLanEventResponse` | 局域网联机事件异步回调：返回 outbound 消息与待刷新 sourceIds；旧插件未实现时宿主仅记日志并忽略 |
 | `chunk` | `"<transferId>:<index>"` | `ok: Boolean`、`data: Base64` | 拉取大响应分片 |
 | `chunkDone` | `transferId` | `ok: Boolean` | 释放分片缓存 |
 
@@ -189,13 +190,15 @@ TravelApkProvider  ──Binder──>  HostApiProvider
   insertCalendarEvent             ├─ 校验能力声明与用户授权
   capturePhoto                    ├─ NotificationManager / CalendarContract
   shareFile                       ├─ HostCameraActivity → 系统相机
-                                  └─ 复制插件只读 URI → 宿主 FileProvider → 系统分享面板
+  lan*                            ├─ 复制插件只读 URI → 宿主 FileProvider → 系统分享面板
+                                  └─ LanSessionManager → 局域网 WebSocket + 前台服务保活 → 异步 lanEvent
 ```
 
 - 发现 action：`com.lifehub.host.apk.PROVIDER`；authority 由插件查询获得，不写死。
 - 宿主按 `callingPackage` 反查已发现的 APK 插件，并调用 `PluginCapabilityBroker` 复核启用状态、manifest 声明与授权。
 - 通知、日历直接执行；摄像头由 `HostCameraActivity` 调起系统相机，通过插件传入的 mutable `PendingIntent` 异步回传临时图片 URI。
 - 文件分享由宿主代发：插件进程没有可见 Activity，直接 `startActivity` 会被 Android 10+ 后台启动限制拦截；插件用自身 FileProvider 暴露只读 URI 并授权给宿主，宿主复制到自身 cache 后再调起系统分享面板（`ui.action`，上限 8 MiB）。
+- 局域网联机（`network.lan`）：插件通过 `lanHostStart`/`lanClientJoin`/`lanSend`/`lanStatus` 等方法提交请求，宿主异步维护 WebSocket 会话并通过 `lanEvent` 回调插件，插件返回 `PluginLanEventResponse(outbound, refreshSourceIds)` 完成定向推送与页面刷新；插件本身不持有网络权限。
 - 完整方法、模型与限制见 [插件 API 参考第 9 节](api.md#9-宿主设备服务apk-插件)。
 
 ## 11. 后续

@@ -60,8 +60,9 @@ manifest 的 `pluginSdkVersion` 必须与宿主 SDK 主版本一致；`minHostVe
 - `notification.send`：通过宿主向通知栏发送通知。
 - `notification.schedule`：由宿主按插件声明的时间定时回调插件并发送通知；插件进程不常驻。
 - `calendar.write`：通过宿主向系统日历写入事件。
+- `network.lan`：通过宿主创建或加入手机热点 / 局域网双人联机会话；插件不直接持有网络权限。
 
-每项能力必须有 `reason`。启用前宿主展示用途并请求用户确认；新增能力需要重新授权。`device.camera`、`notification.send`、`notification.schedule`、`calendar.write` 只对 APK 插件开放，调用方式见第 9 节。
+每项能力必须有 `reason`。启用前宿主展示用途并请求用户确认；新增能力需要重新授权。`device.camera`、`notification.send`、`notification.schedule`、`calendar.write`、`network.lan` 只对 APK 插件开放，调用方式见第 9 节。
 
 ## 3. Action
 
@@ -301,6 +302,12 @@ APK 插件通过宿主导出的 `ContentProvider` 反向调用设备的摄像头
 | `calendar.write` | `insertCalendarEvent` | `HostCalendarEventRequest` | `HostCalendarEventResult` |
 | `device.camera` | `capturePhoto` | `HostCameraCaptureRequest`；extras 必须含 mutable `PendingIntent` | `HostCameraCaptureResult`（立即返回 accepted，拍摄结果异步回传） |
 | `ui.action` | `shareFile` | `HostShareFileRequest` | `HostShareFileResult`；宿主代插件调起系统分享面板 |
+| `network.lan` | `lanHostStart` | `HostLanStartRequest` | `HostLanStatusResult`；本地绑定完成后返回，accept/握手/事件异步 |
+| `network.lan` | `lanHostStop` | 无 | `HostLanStatusResult`（inactive） |
+| `network.lan` | `lanClientJoin` | `HostLanJoinRequest` | `HostLanStatusResult`（连接中）；握手与事件异步 |
+| `network.lan` | `lanClientLeave` | 无 | `HostLanStatusResult`（inactive） |
+| `network.lan` | `lanSend` | `HostLanSendRequest` | `HostLanSendResult`；仅校验并提交异步发送 |
+| `network.lan` | `lanStatus` | 无 | `HostLanStatusResult`（当前角色、地址、端口、在线对端、最后错误） |
 
 ### 通知
 
@@ -343,6 +350,21 @@ contentResolver.call(
     null,
 )
 ```
+
+### 局域网双人联机（network.lan）
+
+- 宿主提供受控的局域网 WebSocket 传输（纯 JDK 实现，无第三方依赖）与 `connectedDevice` 前台服务保活；插件不声明网络权限、不解析游戏业务，只通过事件回调驱动自己的有限状态机。
+- 请求/响应模型见 `PluginLan.kt`：`HostLanStartRequest(port=0, roomName="")`、`HostLanJoinRequest(host, port, playerToken?)`、`HostLanSendRequest(peerId?, payloadJson)`、`HostLanSendResult(accepted)`、`HostLanStatusResult(active, role, addresses, port, connectedPeers, lastError)`。
+- 限制：单条消息 UTF-8 不超过 `PluginHostProtocol.MAX_LAN_MESSAGE_BYTES`（64 KiB）；单个房主最多 `MAX_LAN_PEERS`（4）个并发客户端；房间名最多 `MAX_LAN_ROOM_NAME_LENGTH`（40）字。目标地址只允许 RFC1918 私网 IPv4，拒绝公网、`0.0.0.0`、广播/组播、链路本地与域名解析到公网地址；客户端端口限制 1024–65535，房主 `port=0` 由系统分配空闲端口。
+- 角色与 `peerId`：
+  - 房主：`HostLanStartRequest` 绑定后返回热点/局域网 IPv4 列表与实际端口；连接请求携带合法 `playerToken`（1–64 位 `[A-Za-z0-9_.-]`）时作为稳定 `peerId` 用于断线重连，否则分配 `peer-<n>`。`HostLanSendRequest.peerId` 指定客户端；为空时向全部在线客户端广播。
+  - 客户端：`HostLanSendRequest` 忽略 `peerId`，直接发往房主；插件收到的事件中 `peerId` 固定为 `"host"`。
+- 宿主 → 插件异步事件：插件 provider 实现 `lanEvent`（见 [APK 插件契约](apk-plugin-v1.md#2-provider-方法)），入参 `PluginLanEventRequest(eventType, role, peerId, payloadJson, timestampMillis)`，返回 `PluginLanEventResponse(outbound, refreshSourceIds)`。
+  - `eventType`：`PEER_CONNECTED`、`PEER_MESSAGE`、`PEER_DISCONNECTED`、`SERVER_STOPPED`（房主侧）；`CLIENT_CONNECTED`、`CLIENT_DISCONNECTED`（客户端侧）；双向消息均为 `PEER_MESSAGE`。
+  - `outbound`：宿主异步转发给对应 `peerId`，天然支持同一次处理同时返回本地刷新与对端视图（视角隔离由插件负责）；`refreshSourceIds` 非空时发布到页面刷新总线，驱动已打开页面重新拉取数据源。
+  - 同一插件的事件严格串行投递，且不在 `HostApiProvider` 的 Binder 线程里回调插件 provider；所有握手、收发、超限断开与重连均异步执行。
+- 生命周期与保活：同一插件同时最多一个会话（Host/Client 二选一），全局最多一个 Host 会话。存在活跃会话时宿主启动低打扰常驻通知（带「断开连接」操作），全部结束后立即停止前台服务；插件停用、隔离、卸载、重装或注册表刷新后会话立即关闭。前台服务启动失败（如后台限制）时保留会话并在 `lastError` 返回明确原因。
+- 安全边界：单帧/单消息超限（>64 KiB）直接丢弃并关闭连接；心跳 15 秒、空闲 45 秒超时；4 个并发客户端上限；插件停用/隔离时不再回调该插件。
 
 ### 日历
 

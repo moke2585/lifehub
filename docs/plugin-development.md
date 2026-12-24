@@ -126,6 +126,7 @@ APK 插件还可以申请宿主设备能力：
 | `device.camera` | 通过宿主调起系统相机拍摄 | 无（使用系统相机 Intent） |
 | `notification.send` | 通过宿主发送通知 | `POST_NOTIFICATIONS`（Android 13+） |
 | `calendar.write` | 通过宿主写入日历事件 | `READ_CALENDAR`、`WRITE_CALENDAR` |
+| `network.lan` | 通过宿主创建或加入手机热点 / 局域网双人联机会话 | 无运行时权限（宿主统一管理 `INTERNET` 与 `connectedDevice` 前台服务） |
 
 这些能力通过宿主导出的 ContentProvider 调用，协议与示例见 [插件 API 参考第 9 节](api.md#9-宿主设备服务apk-插件)。启用插件时宿主会在能力确认后请求对应的 Android 运行时权限；用户拒绝后调用会返回明确错误，插件应提示用户到系统设置授权。
 

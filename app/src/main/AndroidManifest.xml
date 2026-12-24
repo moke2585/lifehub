@@ -12,6 +12,10 @@
     <!-- 定时通知提醒：开机重建闹钟；精确闹钟不可用时自动退化为窗口闹钟。 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- 局域网联机会话：前台服务保活；CHANGE_NETWORK_STATE 是 Android 14+ connectedDevice 类型的前置普通权限。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
 
     <!-- Android 11+ 包可见性：插件 APK 通过自定义 action 暴露 provider。 -->
     <queries>
@@ -78,6 +82,12 @@
                 <action android:name="com.lifehub.host.apk.PROVIDER" />
             </intent-filter>
         </provider>
+
+        <!-- 局域网联机会话保活：仅在存在活跃会话时启动，全部结束后立即停止。 -->
+        <service
+            android:name=".host.lan.LanForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
 
         <!-- 拍摄结果通过 cache 目录临时共享给插件。 -->
         <provider

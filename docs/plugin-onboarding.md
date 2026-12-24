@@ -173,6 +173,8 @@ provider 与宿主的绑定（`XxxApkProvider` + 三个静态元数据）不需�
 
 **定时通知**（`notification.schedule` 能力，SDK 1.4.2 起）：插件实现 provider 方法 `schedule`（返回 `PluginSchedule(enabled, nextRunAt)`）与 `scheduledTask`（入参 `PluginScheduledTaskRequest(firedAt)`，返回通知内容与下次触发时间），宿主负责排闹钟、开机重建与发送通知；插件保存提醒设置后调用宿主 `scheduleSync` 重新排程。插件进程不常驻，也不自行发通知。
 
+**局域网双人联机**（`network.lan` 能力，随宿主新版 SDK 提供）：插件通过宿主 `lanHostStart` / `lanClientJoin` / `lanSend` / `lanStatus` 等方法创建或加入热点/局域网 WebSocket 会话，宿主通过 provider 方法 `lanEvent` 回调 `PluginLanEventRequest`，插件返回 `PluginLanEventResponse(outbound, refreshSourceIds)` 完成定向推送与页面刷新。插件不持有网络权限，不解析游戏业务；详细限制与事件类型见 [插件 API 参考第 9 节](api.md#9-宿主设备服务apk-插件)。
+
 ### AI 工具（可选）
 
 manifest 的 `aiTools` 声明 + 独立 `ai_tools.json`（≤ 64 KiB）；命名空间 `pluginId__toolName`；标注 `read_only` / `MUTATE` / `DESTRUCTIVE`；**默认拒绝**，用户在宿主 AI 设置中逐级开启；写操作每次执行前有确认卡片。见 [ai-plugin-tools.md](ai-plugin-tools.md) 与 [ADR-0011](decisions/0011-ai-tool-isolation.md)。

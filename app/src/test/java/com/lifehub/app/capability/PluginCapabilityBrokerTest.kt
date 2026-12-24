@@ -4,6 +4,7 @@ import com.lifehub.app.InMemoryGrantStore
 import com.lifehub.app.TEST_PLUGIN_ID
 import com.lifehub.app.testDescriptor
 import com.lifehub.pluginapi.PluginCapabilities
+import com.lifehub.pluginapi.PluginCapability
 import com.lifehub.pluginapi.PluginStatus
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -78,6 +79,21 @@ class PluginCapabilityBrokerTest {
         grants.grant(TEST_PLUGIN_ID, setOf(PluginCapabilities.UI_ACTION))
 
         val decision = broker.authorize(TEST_PLUGIN_ID, PluginCapabilities.UI_ACTION)
+
+        assertTrue(decision is CapabilityDecision.Granted)
+    }
+
+    @Test
+    fun grantsNetworkLanWhenDeclaredAndAuthorized() {
+        val descriptor = testDescriptor(
+            capabilities = listOf(
+                PluginCapability(PluginCapabilities.NETWORK_LAN, "创建或加入局域网联机会话"),
+            ),
+        )
+        val broker = PluginCapabilityBroker({ descriptor }, grants)
+        grants.grant(TEST_PLUGIN_ID, setOf(PluginCapabilities.NETWORK_LAN))
+
+        val decision = broker.authorize(TEST_PLUGIN_ID, PluginCapabilities.NETWORK_LAN)
 
         assertTrue(decision is CapabilityDecision.Granted)
     }

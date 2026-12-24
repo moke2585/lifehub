@@ -224,6 +224,12 @@
     <string name="capability_notification_send">发送通知</string>
     <string name="capability_notification_schedule">定时通知提醒</string>
     <string name="capability_calendar_write">写入日历</string>
+    <string name="capability_network_lan">局域网联机</string>
+    <string name="lan_notification_channel">局域网联机会话</string>
+    <string name="lan_notification_channel_description">手机热点或局域网双人联机进行中的常驻通知</string>
+    <string name="lan_notification_title">局域网联机会话进行中</string>
+    <string name="lan_notification_text">点按返回 LifeHub，或在此断开联机</string>
+    <string name="lan_notification_disconnect">断开连接</string>
     <string name="capability_granted">已授权</string>
     <string name="capability_not_granted">未授权</string>
     <string name="capability_consent_title">启用「%1$s」</string>
