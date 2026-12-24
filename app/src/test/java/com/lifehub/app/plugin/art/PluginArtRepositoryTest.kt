@@ -74,6 +74,36 @@ class PluginArtRepositoryTest {
     }
 
     @Test
+    fun motionAssetUsesSafePathCheckAndCachesByPluginVersion() = runBlocking {
+        val reads = mutableListOf<String>()
+        val decoder = FakeDecoder()
+        val repository = PluginArtRepository(
+            readAsset = { _, path, _ ->
+                reads += path
+                byteArrayOf(1, 2, 3)
+            },
+            decoder = decoder,
+            ioDispatcher = Dispatchers.Unconfined,
+        )
+
+        assertNull(repository.loadMotionAsset(PLUGIN_ID, "1.0.0", null))
+        assertNull(repository.loadMotionAsset(PLUGIN_ID, "1.0.0", " "))
+        assertNull(repository.loadMotionAsset(PLUGIN_ID, "1.0.0", "../evil.png"))
+        assertNull(repository.loadMotionAsset(PLUGIN_ID, "1.0.0", "art/tile.svg"))
+        assertNull(repository.loadMotionAsset(PLUGIN_ID, "1.0.0", "art/tile.PNG"))
+        assertEquals(0, reads.size)
+
+        val first = repository.loadMotionAsset(PLUGIN_ID, "1.0.0", "art/tile.png")
+        val second = repository.loadMotionAsset(PLUGIN_ID, "1.0.0", "art/tile.png")
+        assertNotNull(first)
+        assertSame(first, second)
+        assertEquals(listOf("art/tile.png"), reads)
+
+        repository.loadMotionAsset(PLUGIN_ID, "1.1.0", "art/tile.webp")
+        assertEquals(2, reads.size)
+    }
+
+    @Test
     fun returnsNullForMissingArtOrUnsafePathWithoutReading() = runBlocking {
         var reads = 0
         val repository = PluginArtRepository(

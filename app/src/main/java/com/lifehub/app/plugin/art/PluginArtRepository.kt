@@ -83,6 +83,25 @@ class PluginArtRepository(
         return null
     }
 
+    /**
+     * 加载 motionBoard 元素图片（PNG/WebP，复用图标解码上限与安全路径校验）。
+     *
+     * 加载中、路径非法、缺失或解码失败时返回 null，由渲染器静默回退文字/Emoji。
+     */
+    suspend fun loadMotionAsset(
+        pluginId: String,
+        version: String,
+        path: String?,
+    ): ImageBitmap? {
+        val assetPath = path?.takeIf { it.isNotBlank() } ?: return null
+        if (!PluginPathRules.isSafeAssetPath(assetPath) ||
+            !PluginArtLimits.hasAllowedExtension(assetPath)
+        ) {
+            return null
+        }
+        return load(ArtKey(pluginId, version, assetPath, PluginArtLimits.Kind.ICON))
+    }
+
     /** 清理某个插件的全部缓存；插件刷新、升级、卸载或数据清除后调用。 */
     fun invalidate(pluginId: String) {
         cache.snapshot().keys.forEach { key ->

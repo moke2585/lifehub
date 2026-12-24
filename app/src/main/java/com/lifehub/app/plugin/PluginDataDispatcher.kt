@@ -218,7 +218,7 @@ class PluginDataDispatcher(
             require(action.label.length <= 80) { "主行动文案过长" }
         }
         validatePluginDataFieldValues(result.fieldValues)
-        return result
+        return result.copy(motionBoard = validateMotionBoardData(result.motionBoard))
     }
 
     companion object {

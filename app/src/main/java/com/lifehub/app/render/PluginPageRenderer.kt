@@ -235,7 +235,15 @@ private val LocalMetricPeriodLabel = compositionLocalOf { true }
 private val LocalPluginWideLayout = compositionLocalOf { false }
 
 /** 数据源重新加载入口，供空态、错误态的「重试」与局部刷新使用。 */
-private val LocalPluginRefresh = compositionLocalOf<(PluginRefreshRequest) -> Unit> { {} }
+internal val LocalPluginRefresh = compositionLocalOf<(PluginRefreshRequest) -> Unit> { {} }
+
+/** 当前页面所属插件身份；供需要按插件版本加载美术资源的节点复用。 */
+internal data class PluginRenderIdentity(
+    val pluginId: String,
+    val pluginVersion: String,
+)
+
+internal val LocalPluginRenderIdentity = compositionLocalOf<PluginRenderIdentity?> { null }
 
 /**
  * 只有「摘要 + 列表」形态的页面才在宽屏下分两栏。
@@ -276,6 +284,7 @@ fun PluginPageRenderer(
     pageData: Map<String, PluginDataResult> = emptyMap(),
     onRefresh: (PluginRefreshRequest) -> Unit = {},
     wideLayout: Boolean = false,
+    pluginVersion: String = "",
     /** 保存插件导出的图片，返回可展示的路径；返回 null 表示失败。 */
     onExportImage: suspend (fileName: String, pngBytes: ByteArray) -> String? = { _, _ -> null },
 ) {
@@ -482,6 +491,7 @@ fun PluginPageRenderer(
         LocalMetricPeriodLabel provides showMetricPeriod,
         LocalPluginWideLayout provides wideLayout,
         LocalPluginRefresh provides onRefresh,
+        LocalPluginRenderIdentity provides PluginRenderIdentity(pluginId, pluginVersion),
     ) {
     val renderNode: @Composable (PluginNode) -> Unit = { node ->
         RenderNode(
@@ -826,6 +836,12 @@ private fun RenderNode(
             node = node,
             data = pageData[node.sourceId],
             onDayTrigger = { action, date -> onRegionTrigger(action, mapOf("date" to date)) },
+        )
+
+        is PluginNode.MotionBoard -> PluginMotionBoardView(
+            node = node,
+            data = pageData[node.sourceId],
+            onRegionTrigger = onRegionTrigger,
         )
 
         is PluginNode.ActionButton -> PluginActionButtonView(
@@ -1195,7 +1211,7 @@ private fun PluginDataTone.metricColor(): Color = when (this) {
 
 /** 插件页面统一卡片：Expressive 非对称大圆角、抬一级的表面色、细描边与极轻阴影。 */
 @Composable
-private fun PluginCard(
+internal fun PluginCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {

@@ -459,6 +459,33 @@ sealed class PluginNode {
     ) : PluginNode()
 
     /**
+     * v2：数据源驱动的通用动效舞台。
+     *
+     * 仅承载状态差异驱动的本地补间动画，不开放帧循环或脚本；
+     * 支持 GRID / NORMALIZED 布局、四向滑动与元素/空格点选。
+     */
+    @Serializable
+    @SerialName("motionBoard")
+    data class MotionBoard(
+        val sourceId: String,
+        val layout: PluginMotionLayout = PluginMotionLayout.GRID,
+        val rows: Int = 4,
+        val cols: Int = 4,
+        /** 舞台宽高比；null 时 GRID 自动取 cols/rows，NORMALIZED 默认 1.0f。 */
+        val aspectRatio: Float? = null,
+        val swipeUpAction: PluginAction? = null,
+        val swipeDownAction: PluginAction? = null,
+        val swipeLeftAction: PluginAction? = null,
+        val swipeRightAction: PluginAction? = null,
+        /** 点选元素时触发；宿主附带 itemId、row、col（及元素 params）。 */
+        val itemAction: PluginAction? = null,
+        /** GRID 模式下点选空格时触发；宿主附带 row、col。 */
+        val cellAction: PluginAction? = null,
+        val gapDp: Int = 8,
+        val showEmptyCells: Boolean = true,
+    ) : PluginNode()
+
+    /**
      * 解析器遇到未知节点类型时的降级占位。
      *
      * 只由 [PluginPageParser] 构造，不会从 JSON 直接解码；宿主渲染为一行弱化提示，
@@ -486,7 +513,7 @@ object PluginNodeTypes {
     /** 只有 schemaVersion 2 才允许的节点类型。 */
     val V2_ONLY: Set<String> = setOf(
         "when", "pane", "cardList", "switch", "slider", "divider",
-        "banner", "keyValue", "progress", "tabs",
+        "banner", "keyValue", "progress", "tabs", "motionBoard",
     )
 
     val ALL: Set<String> = V1 + V2_ONLY

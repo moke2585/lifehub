@@ -136,7 +136,8 @@ fun PluginPageScreen(
     val sources = remember(document) { document.dataSourceIds() }
     var refreshToken by remember { mutableIntStateOf(0) }
     var refreshRequest by remember { mutableStateOf(PluginRefreshRequest.ALL) }
-    var lastDataRevision by remember { mutableIntStateOf(dataRevision) }
+    var handledRefreshToken by remember { mutableIntStateOf(0) }
+    var handledDataRevision by remember { mutableIntStateOf(dataRevision) }
     var pageData by remember(document.pageId, initialParams) {
         mutableStateOf(initialPageData)
     }
@@ -193,13 +194,17 @@ fun PluginPageScreen(
 
     LaunchedEffect(document.pageId, initialParams, refreshToken, dataRevision) {
         slowLoad = false
-        // 宿主写操作后一律整页刷新；只有插件显式声明局部刷新时才按 sourceIds 加载。
-        val request = if (dataRevision != lastDataRevision) {
-            lastDataRevision = dataRevision
-            PluginRefreshRequest.ALL
-        } else {
-            refreshRequest
-        }
+        val localRefreshChanged = refreshToken != handledRefreshToken
+        val dataRevisionChanged = dataRevision != handledDataRevision
+        handledRefreshToken = refreshToken
+        handledDataRevision = dataRevision
+        // 动作显式返回的局部 sourceIds 优先于 dataRevision 触发的整页刷新；
+        // 其他挂载页面仍按 dataRevision 整页重载。
+        val request = resolvePageRefreshRequest(
+            localRefreshChanged = localRefreshChanged,
+            localRequest = refreshRequest,
+            dataRevisionChanged = dataRevisionChanged,
+        )
         val targets = if (request.sourceIds.isEmpty()) {
             sources
         } else {
@@ -371,6 +376,7 @@ fun PluginPageScreen(
                         pageData = pageData,
                         onRefresh = { request -> requestRefresh(request) },
                         wideLayout = isWideLayout,
+                        pluginVersion = plugin.manifest?.version.orEmpty(),
                         onExportImage = { fileName, bytes ->
                             saveExportImage(exportContext, fileName, bytes)
                         },
@@ -619,4 +625,18 @@ private fun PluginAction.confirmDialog(): PluginConfirmDialog? = when (this) {
 private fun PluginAction.extraParams(): Map<String, String> = when (this) {
     is PluginAction.Host -> params
     is PluginAction.Navigate -> params
+}
+
+/**
+ * 合并页面刷新请求：本页动作通过 `requestRefresh` 发起的刷新优先，
+ * 从而保留 `Refresh(sourceIds = ...)` 的局部刷新语义；否则响应 `dataRevision` 整页重载。
+ */
+internal fun resolvePageRefreshRequest(
+    localRefreshChanged: Boolean,
+    localRequest: PluginRefreshRequest,
+    dataRevisionChanged: Boolean,
+): PluginRefreshRequest = when {
+    localRefreshChanged -> localRequest
+    dataRevisionChanged -> PluginRefreshRequest.ALL
+    else -> localRequest
 }

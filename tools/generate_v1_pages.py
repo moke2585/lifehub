@@ -5,7 +5,7 @@
 - pages-v2/ 是双轨页面的唯一源文件。
 - 无法直接投影到 v1 的页面，在 v2 JSON 中提供 "x-v1" 覆盖块：
   {"x-v1": {"nodes": [...], "topBarActions": [...]?}}
-- 生成器只做结构性投影；遇到 when/tabs/banner/switch/slider/keyValue/progress
+- 生成器只做结构性投影；遇到 when/tabs/banner/switch/slider/keyValue/progress/motionBoard
   这类无法无损投影的节点时要求显式覆盖，避免静默改变旧宿主行为。
 
 用法：
@@ -57,7 +57,16 @@ def project_node(node: dict[str, Any]) -> list[dict[str, Any]]:
         return [projected]
     if node_type == "divider":
         return []
-    if node_type in {"when", "tabs", "banner", "switch", "slider", "keyValue", "progress"}:
+    if node_type in {
+        "when",
+        "tabs",
+        "banner",
+        "switch",
+        "slider",
+        "keyValue",
+        "progress",
+        "motionBoard",
+    }:
         raise ProjectionError(f"{node_type} 无法无损投影到 v1，请提供 x-v1")
 
     projected = dict(node)

@@ -118,6 +118,7 @@ object PluginPageFields {
                     is PluginNode.IconGrid -> addSource(node.sourceId)
                     is PluginNode.Calendar -> addSource(node.sourceId)
                     is PluginNode.ActionButton -> addSource(node.sourceId)
+                    is PluginNode.MotionBoard -> addSource(node.sourceId)
                     is PluginNode.Section -> visit(node.children)
                     is PluginNode.Row -> visit(node.children)
                     is PluginNode.When -> visit(node.children)
@@ -253,6 +254,14 @@ fun PluginPageDocument.collectActionRefs(): Set<String> = buildSet {
                 is PluginNode.Slider -> add(node.action)
                 is PluginNode.Banner -> add(node.action)
                 is PluginNode.Tabs -> add(node.action)
+                is PluginNode.MotionBoard -> {
+                    add(node.swipeUpAction)
+                    add(node.swipeDownAction)
+                    add(node.swipeLeftAction)
+                    add(node.swipeRightAction)
+                    add(node.itemAction)
+                    add(node.cellAction)
+                }
                 is PluginNode.Section -> visit(node.children)
                 is PluginNode.Row -> visit(node.children)
                 is PluginNode.When -> visit(node.children)

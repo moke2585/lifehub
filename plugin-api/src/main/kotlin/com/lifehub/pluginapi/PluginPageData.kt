@@ -138,6 +138,111 @@ data class PluginCalendarData(
     val legend: List<PluginCalendarLegend> = emptyList(),
 )
 
+/** 动效舞台的坐标系。 */
+@Serializable
+enum class PluginMotionLayout {
+    /** 行列网格坐标系（row / col / rowSpan / colSpan）：适合 2048、华容道、数独、扫雷。 */
+    GRID,
+
+    /** 归一化自由坐标系（x / y ∈ 0f..1f，复用 PluginGeoPoint 约定）：适合图钉、贴纸、跳棋点位。 */
+    NORMALIZED,
+}
+
+/** 动效舞台元素的形状；所有颜色由宿主主题角色决定。 */
+@Serializable
+enum class PluginMotionShape {
+    ROUNDED_RECT,
+    CIRCLE,
+    PILL,
+    CARD,
+}
+
+/** 元素状态变化时的补间动效类型。 */
+@Serializable
+enum class PluginMotionStyle {
+    /** 标准直线平滑位移（tween FastOutSlowIn）。 */
+    SLIDE,
+
+    /** 弹性位移（spring，带轻微回弹）。 */
+    SPRING,
+
+    /** 抛物线弧度跳跃（按进度 t 叠加 -sin(t * π) * arcHeight 垂直偏移）。 */
+    ARC,
+
+    /** 原地淡入缩放（不强调位移轨迹，适合翻牌/揭晓/完成）。 */
+    FADE_SCALE,
+}
+
+/** 元素语义色调；宿主映射到 MaterialTheme.colorScheme 角色。 */
+@Serializable
+enum class PluginMotionTone {
+    NEUTRAL,
+    PRIMARY,
+    SECONDARY,
+    TERTIARY,
+    POSITIVE,
+    NEGATIVE,
+    MUTED,
+}
+
+/** 动效舞台上的一个元素；同一 id 在连续状态间保持身份并补间移动。 */
+@Serializable
+data class PluginMotionItem(
+    /** 稳定唯一 ID：宿主据此跟踪元素并执行补间动效。 */
+    val id: String,
+    /** GRID 模式下使用。 */
+    val row: Int = 0,
+    val col: Int = 0,
+    val rowSpan: Int = 1,
+    val colSpan: Int = 1,
+    /** NORMALIZED 模式下使用：元素中心点坐标，均在 0f..1f。 */
+    val x: Float = 0.5f,
+    val y: Float = 0.5f,
+    /** NORMALIZED 模式下的相对宽度/高度比例（0f < v <= 1f）；null 时使用默认尺寸。 */
+    val widthFraction: Float? = null,
+    val heightFraction: Float? = null,
+    val shape: PluginMotionShape = PluginMotionShape.ROUNDED_RECT,
+    /** 为 null 时继承舞台的 defaultMotion。 */
+    val motion: PluginMotionStyle? = null,
+    /** 主文案（如 "2048"、"A"）。 */
+    val label: String = "",
+    /** 次要角标/副文案。 */
+    val subLabel: String = "",
+    /** 前置 Emoji 或符号（artAsset 缺失/失败时的兜底）。 */
+    val leadingText: String = "",
+    /** 可选：相对插件资产根目录的 PNG/WebP 路径，复用 PluginArtRepository 安全解码。 */
+    val artAsset: String? = null,
+    val tone: PluginMotionTone = PluginMotionTone.PRIMARY,
+    /** 强调级别（0..12），宿主据此映射色阶或描边，适配 2048 等数值梯度。 */
+    val level: Int = 0,
+    /** 层级顺序；数值大者绘制在上层。 */
+    val zIndex: Int = 0,
+    /** 新出现时播放弹出动画。 */
+    val spawned: Boolean = false,
+    /** 同位置或合并/触发变化时播放脉冲动画。 */
+    val merged: Boolean = false,
+    val interactive: Boolean = true,
+    /** 点选元素时附加给 itemAction 的额外参数。 */
+    val params: Map<String, String> = emptyMap(),
+)
+
+/** motionBoard 节点使用的通用动效舞台数据；与 metrics 可共用同一数据源。 */
+@Serializable
+data class PluginMotionBoardData(
+    val layout: PluginMotionLayout = PluginMotionLayout.GRID,
+    val rows: Int = 4,
+    val cols: Int = 4,
+    val items: List<PluginMotionItem> = emptyList(),
+    val subtitle: String = "",
+    /** 为 true 时禁用全部滑动与点击手势（如结算或等待对手回合）。 */
+    val locked: Boolean = false,
+    /** 每次有效状态变化递增，用于触发同位置 merged 脉冲动画。 */
+    val revision: Int = 0,
+    val defaultMotion: PluginMotionStyle = PluginMotionStyle.SLIDE,
+    /** 过渡时长（毫秒），宿主钳制到 80..600ms。 */
+    val defaultDurationMs: Int = 140,
+)
+
 @Serializable
 data class PluginDataItem(
     val id: String,
@@ -224,6 +329,8 @@ data class PluginDataResult(
     val geo: PluginGeoMapData? = null,
     /** calendar 节点使用的月历数据；与 metrics 可共用同一数据源。 */
     val calendar: PluginCalendarData? = null,
+    /** motionBoard 节点使用的通用动效舞台数据；与 metrics 可共用同一数据源。 */
+    val motionBoard: PluginMotionBoardData? = null,
     /** actionButton 节点使用的主行动；为 null 时宿主按 fallbackLabel 决定是否渲染。 */
     val primaryAction: PluginDataAction? = null,
     /**
@@ -280,4 +387,15 @@ object PluginDataLimits {
     const val MAX_CALENDAR_DAYS: Int = 42
     const val MAX_CALENDAR_MARKS_PER_DAY: Int = 2
     const val MAX_CALENDAR_LEGEND: Int = 4
+
+    // ---- schema v2：motionBoard ----
+
+    /** 动效舞台行列数上限（GRID 模式的 rows / cols）。 */
+    const val MAX_MOTION_BOARD_SIDE: Int = 12
+    const val MAX_MOTION_ITEMS: Int = 144
+    const val MAX_MOTION_LABEL_LENGTH: Int = 24
+    const val MAX_MOTION_SUB_LABEL_LENGTH: Int = 16
+    const val MAX_MOTION_LEVEL: Int = 12
+    const val MIN_MOTION_DURATION_MS: Int = 80
+    const val MAX_MOTION_DURATION_MS: Int = 600
 }

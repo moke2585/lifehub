@@ -633,6 +633,46 @@ object PluginPageValidator {
                         node.dayAction?.let { validateAction(it) }
                     }
 
+                    is PluginNode.MotionBoard -> {
+                        requireV2("motionBoard 节点")
+                        if (!dataSourcePattern.matches(node.sourceId)) {
+                            report(
+                                PluginIssueCode.INVALID_DATA_SOURCE,
+                                "动效舞台数据源 id 不合法：${node.sourceId}",
+                            )
+                        }
+                        val maxSide = PluginDataLimits.MAX_MOTION_BOARD_SIDE
+                        if (node.rows !in 1..maxSide) {
+                            report(
+                                PluginIssueCode.INVALID_SCHEMA,
+                                "动效舞台 rows 必须在 1..$maxSide 之间",
+                            )
+                        }
+                        if (node.cols !in 1..maxSide) {
+                            report(
+                                PluginIssueCode.INVALID_SCHEMA,
+                                "动效舞台 cols 必须在 1..$maxSide 之间",
+                            )
+                        }
+                        if (node.gapDp !in 0..24) {
+                            report(PluginIssueCode.INVALID_SCHEMA, "动效舞台 gapDp 必须在 0..24 之间")
+                        }
+                        node.aspectRatio?.let { ratio ->
+                            if (!ratio.isFinite() || ratio !in 0.4f..2.5f) {
+                                report(
+                                    PluginIssueCode.INVALID_SCHEMA,
+                                    "动效舞台 aspectRatio 必须在 0.4..2.5 之间",
+                                )
+                            }
+                        }
+                        node.swipeUpAction?.let { validateAction(it) }
+                        node.swipeDownAction?.let { validateAction(it) }
+                        node.swipeLeftAction?.let { validateAction(it) }
+                        node.swipeRightAction?.let { validateAction(it) }
+                        node.itemAction?.let { validateAction(it) }
+                        node.cellAction?.let { validateAction(it) }
+                    }
+
                     is PluginNode.ActionButton -> {
                         if (!dataSourcePattern.matches(node.sourceId)) {
                             report(

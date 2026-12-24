@@ -57,7 +57,7 @@
 - `pane` 按 `primary`、`secondary` 顺序展平。
 - `cardList` 转为 `recordList`，保留数据源、空态、折叠与 `carryInputs` 等 v1 字段；`columns` 与加载更多字段丢弃（有加载更多时要求覆盖）。
 - `divider` 丢弃；`input.validation`、`recordList.loadMore*` 等 v2 字段移除。
-- `when`、`tabs`、`banner`、`switch`、`slider`、`keyValue`、`progress` 无法无损投影，必须在 v2 页面中提供 `x-v1` 覆盖块：
+- `when`、`tabs`、`banner`、`switch`、`slider`、`keyValue`、`progress`、`motionBoard` 无法无损投影，必须在 v2 页面中提供 `x-v1` 覆盖块：
 
   ```json
   {
@@ -102,6 +102,7 @@ python tools/generate_v1_pages.py --check
 | `keyValue` | `items[]`：`label`、`value` | 键值列表，值右对齐 |
 | `progress` | `label?`、`value`(0–1)、`valueLabel?`、`tone?` | 静态进度条 |
 | `tabs` | `id`、`options[]`(2–6)、`defaultValue?`、`action?` | M3 标签页；选中值写入 `id` |
+| `motionBoard` | `sourceId`、`layout?`(`GRID`/`NORMALIZED`)、`rows?`(1–12，默认 4)、`cols?`(1–12，默认 4)、`aspectRatio?`(0.4–2.5)、`swipeUpAction?`、`swipeDownAction?`、`swipeLeftAction?`、`swipeRightAction?`、`itemAction?`、`cellAction?`、`gapDp?`(0–24，默认 8)、`showEmptyCells?`(默认 true) | 数据源驱动的通用动效舞台；稳定 `item.id` 驱动宿主本地补间动画，不开放帧循环与任意色值。`motionBoard` 无法投影到 v1，必须提供 `x-v1` 覆盖块 |
 
 `calendar`、`actionButton` 与 `timePicker` 是 v1 原生节点（见 [plugin-schema-v1.md](plugin-schema-v1.md)），v1 与 v2 文档都可使用；`generate_v1_pages.py` 会把它们原样投影到 v1 页面，无需 `x-v1` 覆盖。
 
@@ -120,6 +121,48 @@ python tools/generate_v1_pages.py --check
 
 - `badge`：卡片右上角短徽标。
 - `progress`（0–1）与 `progressLabel`：卡片底部进度条。
+
+### 动效舞台数据（motionBoard）
+
+`PluginDataResult.motionBoard` 返回 `PluginMotionBoardData`（与 `metrics` 等可共用同一数据源）。插件只在交互/事件后返回一次新状态（元素带稳定唯一 `id`），宿主 Compose 在本地做 60fps 补间；**不要逐帧推送坐标**，宿主不执行脚本或物理引擎。
+
+```json
+{
+  "layout": "GRID",
+  "rows": 4,
+  "cols": 4,
+  "revision": 12,
+  "defaultMotion": "SLIDE",
+  "defaultDurationMs": 140,
+  "subtitle": "合并相同数字",
+  "locked": false,
+  "items": [
+    {
+      "id": "tile-7",
+      "row": 0,
+      "col": 2,
+      "label": "2048",
+      "subLabel": "Lv.11",
+      "tone": "TERTIARY",
+      "level": 11,
+      "shape": "CARD",
+      "motion": "ARC",
+      "spawned": false,
+      "merged": true,
+      "zIndex": 3,
+      "params": { "tile": "7" }
+    }
+  ]
+}
+```
+
+- 布局：`GRID` 使用 `row/col/rowSpan/colSpan`（适用于 2048、华容道、数独、扫雷）；`NORMALIZED` 使用中心点 `x/y`（0–1）与 `widthFraction/heightFraction`（0 < v ≤ 1，缺省 0.16）。
+- 元素：`shape` 取 `ROUNDED_RECT`/`CIRCLE`/`PILL`/`CARD`（`CIRCLE` 取短边保持正圆）；`tone` 取 `NEUTRAL`/`PRIMARY`/`SECONDARY`/`TERTIARY`/`POSITIVE`/`NEGATIVE`/`MUTED`，由宿主映射到 `MaterialTheme.colorScheme` 语义角色；`level`（0–12）用于色阶/描边；`artAsset` 为相对插件资产根目录的 PNG/WebP 路径（复用 `PluginArtRepository` 安全解码，缺失或失败时回退 `leadingText`/`label`）。
+- 动效：`motion` 缺省继承 `defaultMotion`，取 `SLIDE`（直线 tween）、`SPRING`（弹性）、`ARC`（抛物线弧度跳跃）、`FADE_SCALE`（原地淡入缩放）；`defaultDurationMs` 钳制到 80–600ms。`spawned: true` 首次进入播放弹出动画；`merged: true` 按 `revision` 播放轻弹脉冲。
+- 手势：按主轴锁定四向滑动，只有该方向绑定了 `swipe*Action` 才消费手势，未绑定时页面仍可正常滚动；同一次动作 + 数据刷新在途时最多缓存 1 个待执行方向动作。`itemAction` 点选元素时附带 `itemId`、`row`、`col` 与元素 `params`；`cellAction` 仅在 GRID 空白格触发并附带 `row`、`col`；`locked: true` 禁用全部滑动与点击。
+- 局部刷新：动作返回 `PluginActionResult.Refresh(sourceIds = listOf("<boardSourceId>"))` 时宿主只刷新该数据源；收到新数据后释放缓冲并派发缓存动作。
+- 无障碍：舞台注册上/下/左/右滑的 `CustomAccessibilityAction`，TalkBack 用户可使用等价操作。
+- 数据校验（宿主安全降级）：`items` 最多 144；重复/空白 `id`、越界坐标或超出网格跨度的元素被丢弃；非法比例字段置空回退默认值；`label` 截断到 24 字、`subLabel` 16 字、`level` 钳制 0–12；不合法 `artAsset` 置空回退文字。
 
 ## 条件表达式
 
@@ -160,6 +203,11 @@ python tools/generate_v1_pages.py --check
 | 标签页选项 | 6 |
 | 卡片列数 | 4 |
 | 校验正则长度 | 200 |
+| 动效舞台行列数（rows / cols） | 12 |
+| 动效舞台元素数量 | 144 |
+| 动效舞台标签 / 副标签长度 | 24 / 16 |
+| 动效舞台 level | 0–12 |
+| 动效舞台过渡时长 | 80–600ms |
 
 其余上限与 v1 相同，见 [plugin-schema-v1.md](plugin-schema-v1.md)。
 

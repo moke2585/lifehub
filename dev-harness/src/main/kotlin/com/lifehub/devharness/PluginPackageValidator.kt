@@ -488,6 +488,16 @@ class PluginPackageValidator(
                     node.dayAction?.let { collectAction(it, hostActions) }
                 }
 
+                is PluginNode.MotionBoard -> {
+                    dataSources += node.sourceId
+                    node.swipeUpAction?.let { collectAction(it, hostActions) }
+                    node.swipeDownAction?.let { collectAction(it, hostActions) }
+                    node.swipeLeftAction?.let { collectAction(it, hostActions) }
+                    node.swipeRightAction?.let { collectAction(it, hostActions) }
+                    node.itemAction?.let { collectAction(it, hostActions) }
+                    node.cellAction?.let { collectAction(it, hostActions) }
+                }
+
                 is PluginNode.ActionButton -> dataSources += node.sourceId
 
                 else -> Unit
