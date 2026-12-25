@@ -103,6 +103,7 @@ python tools/generate_v1_pages.py --check
 | `progress` | `label?`、`value`(0–1)、`valueLabel?`、`tone?` | 静态进度条 |
 | `tabs` | `id`、`options[]`(2–6)、`defaultValue?`、`action?` | M3 标签页；选中值写入 `id` |
 | `motionBoard` | `sourceId`、`layout?`(`GRID`/`NORMALIZED`)、`rows?`(1–12，默认 4)、`cols?`(1–12，默认 4)、`aspectRatio?`(0.4–2.5)、`swipeUpAction?`、`swipeDownAction?`、`swipeLeftAction?`、`swipeRightAction?`、`itemAction?`、`cellAction?`、`gapDp?`(0–24，默认 8)、`showEmptyCells?`(默认 true) | 数据源驱动的通用动效舞台；稳定 `item.id` 驱动宿主本地补间动画，不开放帧循环与任意色值。`motionBoard` 无法投影到 v1，必须提供 `x-v1` 覆盖块 |
+| `qrCode` | `sourceId`、`sizeDp?`(96–320，默认 180) | 把数据源返回的 `PluginDataResult.qrCode` 文本在宿主本地渲染为黑白二维码（固定黑白以保证可扫描）；`payload` 为空或数据源错误时不渲染。`qrCode` 仅 v2 支持，无法投影到 v1，页面必须提供 `x-v1` 覆盖块 |
 
 `calendar`、`actionButton` 与 `timePicker` 是 v1 原生节点（见 [plugin-schema-v1.md](plugin-schema-v1.md)），v1 与 v2 文档都可使用；`generate_v1_pages.py` 会把它们原样投影到 v1 页面，无需 `x-v1` 覆盖。
 
@@ -121,6 +122,12 @@ python tools/generate_v1_pages.py --check
 
 - `badge`：卡片右上角短徽标。
 - `progress`（0–1）与 `progressLabel`：卡片底部进度条。
+
+### 二维码数据（qrCode）
+
+`PluginDataResult.qrCode` 返回 `PluginQrCodeData(payload, label, hint)`（与 `metrics` 等可共用同一数据源）。宿主在本地用 ZXing 生成二维码，不上传或请求网络；`payload` 最长 512 字符、`label` 40 字符、`hint` 120 字符，超限按数据校验错误处理。
+
+配合扫码回调用法：插件动作先返回 `PluginActionResult.RequestQrScan(onResultActionId, title?, hint?)`（需在 manifest 声明并获授权 `device.scan`），宿主打开内置扫码页，识别成功后以 `actionId = onResultActionId` 再调用插件一次，并把二维码文本放在 `params["qr_payload"]`；用户取消则不回调。旧宿主没有扫码页时，插件可用 `HostApiProvider` 的 `qrScanSupported` 探测并回退手输。
 
 ### 动效舞台数据（motionBoard）
 
@@ -208,6 +215,8 @@ python tools/generate_v1_pages.py --check
 | 动效舞台标签 / 副标签长度 | 24 / 16 |
 | 动效舞台 level | 0–12 |
 | 动效舞台过渡时长 | 80–600ms |
+| 二维码尺寸 `sizeDp` | 96–320 |
+| 二维码内容 / 标题 / 说明长度 | 512 / 40 / 120 |
 
 其余上限与 v1 相同，见 [plugin-schema-v1.md](plugin-schema-v1.md)。
 

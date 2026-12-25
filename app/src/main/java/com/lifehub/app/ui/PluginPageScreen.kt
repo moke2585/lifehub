@@ -1,7 +1,9 @@
 package com.lifehub.app.ui
 
+import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -55,7 +57,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.lifehub.app.LifeHubApplication
 import com.lifehub.app.R
+import com.lifehub.app.capability.CapabilityDecision
+import com.lifehub.app.host.HostQrScanActivity
+import com.lifehub.app.plugin.QrScanOutcome
+import com.lifehub.app.plugin.runActionWithQrScan
 import com.lifehub.app.render.PluginPageRenderer
 import com.lifehub.app.ui.theme.LifeHubContentWidth
 import com.lifehub.app.ui.theme.LifeHubSpacing
@@ -64,6 +73,8 @@ import com.lifehub.pluginapi.PluginAction
 import com.lifehub.pluginapi.PluginActionRequest
 import com.lifehub.pluginapi.PluginActionResult
 import com.lifehub.pluginapi.PluginApkProtocol
+import com.lifehub.pluginapi.PluginCapabilities
+import com.lifehub.pluginapi.PluginQrScanContract
 import com.lifehub.pluginapi.PluginConfirmDialog
 import com.lifehub.pluginapi.PluginDataResult
 import com.lifehub.pluginapi.PluginDescriptor
@@ -75,6 +86,7 @@ import com.lifehub.pluginapi.PluginRefreshRequest
 import com.lifehub.pluginapi.PluginTopBarAction
 import com.lifehub.pluginapi.PluginTopBarIcons
 import com.lifehub.pluginapi.dataSourceIds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -132,6 +144,62 @@ fun PluginPageScreen(
             }
         }
     }
+    val appContext = exportContext.applicationContext as? LifeHubApplication
+    val scanCapabilityDenied = stringResource(R.string.scan_qr_permission_denied)
+    var pendingScanResult by remember { mutableStateOf<CompletableDeferred<QrScanOutcome>?>(null) }
+    val qrScanLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val pending = pendingScanResult
+        pendingScanResult = null
+        if (pending == null || pending.isCompleted) return@rememberLauncherForActivityResult
+        val data = result.data
+        val payload = data?.getStringExtra(HostQrScanActivity.EXTRA_PAYLOAD).orEmpty()
+        if (result.resultCode == Activity.RESULT_OK && payload.isNotBlank()) {
+            pending.complete(QrScanOutcome(payload = payload))
+        } else {
+            pending.complete(QrScanOutcome(error = data?.getStringExtra(HostQrScanActivity.EXTRA_ERROR)))
+        }
+    }
+
+    suspend fun requestQrScan(request: PluginActionResult.RequestQrScan): QrScanOutcome {
+        val declared = plugin.manifest?.capabilities?.any {
+            it.id == PluginCapabilities.DEVICE_SCAN
+        } == true
+        val granted = appContext?.capabilityBroker?.authorize(
+            plugin.pluginId,
+            PluginCapabilities.DEVICE_SCAN,
+        ) == CapabilityDecision.Granted
+        if (!declared || !granted) return QrScanOutcome(error = scanCapabilityDenied)
+        val deferred = CompletableDeferred<QrScanOutcome>()
+        pendingScanResult = deferred
+        val intent = Intent(exportContext, HostQrScanActivity::class.java).apply {
+            putExtra(
+                HostQrScanActivity.EXTRA_TITLE,
+                request.title.take(PluginQrScanContract.MAX_TITLE_LENGTH),
+            )
+            putExtra(
+                HostQrScanActivity.EXTRA_HINT,
+                request.hint.take(PluginQrScanContract.MAX_HINT_LENGTH),
+            )
+        }
+        return try {
+            withContext(Dispatchers.Main.immediate) { qrScanLauncher.launch(intent) }
+            deferred.await()
+        } catch (error: Exception) {
+            pendingScanResult = null
+            QrScanOutcome(error = error.message ?: scanCapabilityDenied)
+        }
+    }
+
+    /** 执行插件动作，并在需要时插入宿主扫码页；扫码成功后自动回调插件后续动作。 */
+    suspend fun runPluginAction(request: PluginActionRequest): PluginActionResult =
+        runActionWithQrScan(
+            initial = request,
+            onAction = onAction,
+            requestQrScan = ::requestQrScan,
+        )
+
     val loadFailedTitle = stringResource(R.string.renderer_load_failed)
     val sources = remember(document) { document.dataSourceIds() }
     var refreshToken by remember { mutableIntStateOf(0) }
@@ -156,7 +224,7 @@ fun PluginPageScreen(
             is PluginAction.Navigate -> onNavigate(action.pageId, params)
             is PluginAction.Host -> scope.launch {
                 when (
-                    val result = onAction(
+                    val result = runPluginAction(
                         PluginActionRequest(
                             pluginId = plugin.pluginId,
                             pageId = document.pageId,
@@ -186,6 +254,8 @@ fun PluginPageScreen(
                         )
                         showLatestMessage(saved?.let { "已保存到相册：$it" } ?: "导出失败，请稍后重试")
                     }
+                    is PluginActionResult.RequestQrScan -> Unit
+
                     PluginActionResult.Success -> Unit
                 }
             }
@@ -368,7 +438,7 @@ fun PluginPageScreen(
                         pluginId = plugin.pluginId,
                         document = document,
                         initialParams = initialParams,
-                        onAction = onAction,
+                        onAction = { request -> runPluginAction(request) },
                         onNavigate = onNavigate,
                         onShowMessage = { message, actionLabel, onAction ->
                             showLatestMessage(message, actionLabel, onAction)

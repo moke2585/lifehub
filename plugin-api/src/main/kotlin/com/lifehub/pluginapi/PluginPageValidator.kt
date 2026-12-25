@@ -673,6 +673,22 @@ object PluginPageValidator {
                         node.cellAction?.let { validateAction(it) }
                     }
 
+                    is PluginNode.QrCode -> {
+                        requireV2("qrCode 节点")
+                        if (!dataSourcePattern.matches(node.sourceId)) {
+                            report(
+                                PluginIssueCode.INVALID_DATA_SOURCE,
+                                "二维码数据源 id 不合法：${node.sourceId}",
+                            )
+                        }
+                        if (node.sizeDp !in 96..320) {
+                            report(
+                                PluginIssueCode.INVALID_SCHEMA,
+                                "二维码尺寸 sizeDp 必须在 96..320 之间",
+                            )
+                        }
+                    }
+
                     is PluginNode.ActionButton -> {
                         if (!dataSourcePattern.matches(node.sourceId)) {
                             report(

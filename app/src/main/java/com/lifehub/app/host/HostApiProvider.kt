@@ -81,6 +81,9 @@ class HostApiProvider : ContentProvider() {
                     capturePhoto(app, arg, extras)
                 }
 
+                // 仅查询宿主是否支持内置扫码页（能力授权在真正打开扫码页时校验）。
+                PluginHostProtocol.METHOD_QR_SCAN_SUPPORTED -> hostJson("{}")
+
                 PluginHostProtocol.METHOD_SCHEDULE_SYNC -> {
                     requireCapability(app, pluginId, PluginCapabilities.NOTIFICATION_SCHEDULE)
                     // 异步重新排程：不能在插件的 Binder 调用里回调插件 provider，避免跨进程互等。

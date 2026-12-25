@@ -124,6 +124,7 @@ APK 插件还可以申请宿主设备能力：
 | 能力 | 用途 | Android 权限 |
 |---|---|---|
 | `device.camera` | 通过宿主调起系统相机拍摄 | 无（使用系统相机 Intent） |
+| `device.scan` | 通过宿主内置扫码页扫描二维码（Camera2 预览 + 本地解码） | `CAMERA`（宿主扫码时申请） |
 | `notification.send` | 通过宿主发送通知 | `POST_NOTIFICATIONS`（Android 13+） |
 | `calendar.write` | 通过宿主写入日历事件 | `READ_CALENDAR`、`WRITE_CALENDAR` |
 | `network.lan` | 通过宿主创建或加入手机热点 / 局域网双人联机会话 | 无运行时权限（宿主统一管理 `INTERNET` 与 `connectedDevice` 前台服务） |

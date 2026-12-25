@@ -221,6 +221,7 @@
     <string name="capability_ui_action">界面操作</string>
     <string name="capability_storage_private">插件私有存储</string>
     <string name="capability_device_camera">调用摄像头</string>
+    <string name="capability_device_scan">扫描二维码</string>
     <string name="capability_notification_send">发送通知</string>
     <string name="capability_notification_schedule">定时通知提醒</string>
     <string name="capability_calendar_write">写入日历</string>
@@ -230,6 +231,14 @@
     <string name="lan_notification_title">局域网联机会话进行中</string>
     <string name="lan_notification_text">点按返回 LifeHub，或在此断开联机</string>
     <string name="lan_notification_disconnect">断开连接</string>
+    <string name="scan_qr_default_title">扫码</string>
+    <string name="scan_qr_default_hint">将二维码放入取景框内</string>
+    <string name="scan_qr_cancel">取消</string>
+    <string name="scan_qr_permission_message">扫码需要使用相机；请在系统设置中允许 LifeHub 访问相机。</string>
+    <string name="scan_qr_camera_error">无法打开相机：%1$s</string>
+    <string name="scan_qr_invalid">未识别到二维码，请对准后重试</string>
+    <string name="scan_qr_permission_denied">未授权扫描二维码能力</string>
+    <string name="qr_generate_failed">二维码生成失败</string>
     <string name="capability_granted">已授权</string>
     <string name="capability_not_granted">未授权</string>
     <string name="capability_consent_title">启用「%1$s」</string>

@@ -5,7 +5,10 @@
     <!-- 插件市场只用于拉取静态索引与插件产物；APK 插件通过系统安装器安装。 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- 插件能力：通知与日历写入。仅在插件声明并获用户授权后由宿主服务调用。 -->
+    <!-- 插件能力：通知、日历写入与扫码。仅在插件声明并获用户授权后由宿主调用。 -->
+    <!-- 内置扫码页使用相机预览；仅 device.scan 能力流程中由用户主动触发。 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
@@ -105,6 +108,13 @@
             android:exported="false"
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <activity
+            android:name=".host.HostQrScanActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
     </application>
 
 </manifest>

@@ -498,6 +498,8 @@ class PluginPackageValidator(
                     node.cellAction?.let { collectAction(it, hostActions) }
                 }
 
+                is PluginNode.QrCode -> dataSources += node.sourceId
+
                 is PluginNode.ActionButton -> dataSources += node.sourceId
 
                 else -> Unit

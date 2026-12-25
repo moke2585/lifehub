@@ -243,6 +243,16 @@ data class PluginMotionBoardData(
     val defaultDurationMs: Int = 140,
 )
 
+/** qrCode 节点使用的数据：宿主在本地把 [payload] 编码为二维码；payload 为空时节点不渲染。 */
+@Serializable
+data class PluginQrCodeData(
+    val payload: String = "",
+    /** 二维码上方标题，例如“对手扫码加入房间”。 */
+    val label: String = "",
+    /** 二维码下方说明，例如“同一热点/局域网下扫码”。 */
+    val hint: String = "",
+)
+
 @Serializable
 data class PluginDataItem(
     val id: String,
@@ -331,6 +341,8 @@ data class PluginDataResult(
     val calendar: PluginCalendarData? = null,
     /** motionBoard 节点使用的通用动效舞台数据；与 metrics 可共用同一数据源。 */
     val motionBoard: PluginMotionBoardData? = null,
+    /** qrCode 节点使用的二维码数据；与 metrics 可共用同一数据源。 */
+    val qrCode: PluginQrCodeData? = null,
     /** actionButton 节点使用的主行动；为 null 时宿主按 fallbackLabel 决定是否渲染。 */
     val primaryAction: PluginDataAction? = null,
     /**
@@ -387,6 +399,12 @@ object PluginDataLimits {
     const val MAX_CALENDAR_DAYS: Int = 42
     const val MAX_CALENDAR_MARKS_PER_DAY: Int = 2
     const val MAX_CALENDAR_LEGEND: Int = 4
+
+    // ---- schema v2：qrCode ----
+
+    const val MAX_QR_PAYLOAD_LENGTH: Int = 512
+    const val MAX_QR_LABEL_LENGTH: Int = 40
+    const val MAX_QR_HINT_LENGTH: Int = 120
 
     // ---- schema v2：motionBoard ----
 

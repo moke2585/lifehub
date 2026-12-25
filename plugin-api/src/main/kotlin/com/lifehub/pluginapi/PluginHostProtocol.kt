@@ -28,6 +28,14 @@ object PluginHostProtocol {
     const val METHOD_CAPTURE_PHOTO: String = "capturePhoto"
 
     /**
+     * 查询宿主是否支持内置扫码页。
+     *
+     * 旧宿主没有该方法，会返回未知方法错误；插件据此在「扫码加入」等入口回退到手输或提示升级，
+     * 不需要调用方先获得 `device.scan` 授权（真正扫码时宿主 UI 才会校验能力）。
+     */
+    const val METHOD_QR_SCAN_SUPPORTED: String = "qrScanSupported"
+
+    /**
      * 宿主代插件发起系统分享。
      *
      * 插件进程没有可见 Activity，直接 `startActivity` 会被 Android 10+ 的后台启动限制拦截；

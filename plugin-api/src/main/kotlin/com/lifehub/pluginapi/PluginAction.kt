@@ -55,6 +55,27 @@ sealed interface PluginActionResult {
         val fileName: String,
         val pngBytes: ByteArray,
     ) : PluginActionResult
+
+    /**
+     * 插件请求宿主打开内置扫码页。
+     *
+     * 宿主校验 `device.scan` 能力授权后展示相机取景与扫码界面；扫到二维码文本时，
+     * 宿主自动以 `actionId = [onResultActionId]` 再调用插件一次，并把文本写入
+     * `params[PluginQrScanContract.PARAM_PAYLOAD]`；用户取消则不回调。
+     */
+    @Serializable
+    data class RequestQrScan(
+        val onResultActionId: String,
+        val title: String = "",
+        val hint: String = "",
+    ) : PluginActionResult
+}
+
+/** 扫码回调约定：宿主把二维码文本放进该参数再回调插件的后续动作。 */
+object PluginQrScanContract {
+    const val PARAM_PAYLOAD: String = "qr_payload"
+    const val MAX_TITLE_LENGTH: Int = 40
+    const val MAX_HINT_LENGTH: Int = 80
 }
 
 /**

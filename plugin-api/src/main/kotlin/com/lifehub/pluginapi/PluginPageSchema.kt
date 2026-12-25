@@ -491,6 +491,15 @@ sealed class PluginNode {
      * 只由 [PluginPageParser] 构造，不会从 JSON 直接解码；宿主渲染为一行弱化提示，
      * 避免未来版本的节点让整个插件不可用。
      */
+    /** v2：把数据源给出的文本在本地渲染为二维码；payload 为空时不渲染。 */
+    @Serializable
+    @SerialName("qrCode")
+    data class QrCode(
+        val sourceId: String,
+        /** 二维码边长（dp），校验范围 96..320。 */
+        val sizeDp: Int = 180,
+    ) : PluginNode()
+
     @Serializable
     @SerialName("__unknown__")
     data class Unknown(
@@ -513,7 +522,7 @@ object PluginNodeTypes {
     /** 只有 schemaVersion 2 才允许的节点类型。 */
     val V2_ONLY: Set<String> = setOf(
         "when", "pane", "cardList", "switch", "slider", "divider",
-        "banner", "keyValue", "progress", "tabs", "motionBoard",
+        "banner", "keyValue", "progress", "tabs", "motionBoard", "qrCode",
     )
 
     val ALL: Set<String> = V1 + V2_ONLY

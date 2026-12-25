@@ -27,11 +27,12 @@ LifeHub 是本地优先的生活工具聚合应用。1.0.0 不接入账号、云
 - `ui.action`：执行插件页面上的动作与数据读取请求。
 - `storage.private`：读写该插件自己的私有存储。
 - `device.camera`：通过宿主调起系统相机拍摄照片，仅 APK 插件可用。
+- `device.scan`：通过宿主内置扫码页扫描二维码，仅 APK 插件可用；图像仅在设备本地解码，不上传。
 - `notification.send`：通过宿主向通知栏发送通知，仅 APK 插件可用。
 - `calendar.write`：通过宿主向系统日历写入事件，仅 APK 插件可用。
 - `network.lan`：通过宿主创建或加入手机热点 / 局域网双人联机会话，仅 APK 插件可用；插件本身不持有网络权限。
 
-启用插件前，宿主会展示能力清单和插件声明的用途，用户确认后才授权。禁用、卸载或自动隔离会撤销授权；新增能力必须重新征得同意。设备服务能力还需要对应的 Android 运行时权限：`notification.send` 需要 `POST_NOTIFICATIONS`（Android 13+），`calendar.write` 需要 `READ_CALENDAR` 与 `WRITE_CALENDAR`，宿主会在用户确认能力后请求；`device.camera` 使用系统相机，不需要 `CAMERA` 权限；`network.lan` 不需要额外运行时权限，由宿主统一申请 `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_CONNECTED_DEVICE` 与普通权限 `CHANGE_NETWORK_STATE` 用于联机会话保活。
+启用插件前，宿主会展示能力清单和插件声明的用途，用户确认后才授权。禁用、卸载或自动隔离会撤销授权；新增能力必须重新征得同意。设备服务能力还需要对应的 Android 运行时权限：`notification.send` 需要 `POST_NOTIFICATIONS`（Android 13+），`calendar.write` 需要 `READ_CALENDAR` 与 `WRITE_CALENDAR`，宿主会在用户确认能力后请求；`device.camera` 使用系统相机，不需要 `CAMERA` 权限；`device.scan` 使用宿主内置相机预览，仅在用户触发扫码时申请 `CAMERA` 权限；`network.lan` 不需要额外运行时权限，由宿主统一申请 `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_CONNECTED_DEVICE` 与普通权限 `CHANGE_NETWORK_STATE` 用于联机会话保活。
 
 ## 3. 日志与崩溃信息
 

@@ -12,7 +12,7 @@
 ## 宿主能力
 
 - 插件注册表：发现、启用、停用、卸载、重装、版本与 SDK 兼容检查
-- 能力代理：`ui.action`、`storage.private`、`device.camera`、`notification.send`、`notification.schedule`、`calendar.write`、`network.lan` 在每次调用前校验声明、授权与插件状态
+- 能力代理：`ui.action`、`storage.private`、`device.camera`、`device.scan`、`notification.send`、`notification.schedule`、`calendar.write`、`network.lan` 在每次调用前校验声明、授权与插件状态
 - 设备服务：APK 插件可通过宿主调起系统相机、发送通知、写入日历与发起受控的局域网双人联机会话，权限与数据由宿主统一管理
 - 声明式渲染：标题、列表、表单、指标卡、柱状图、环图、行政区划地图、周期导航与空/错误态
 - 存储隔离：每个插件独立 SQLite 数据库，集合/记录/载荷限额，无 SQL 透传

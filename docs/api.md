@@ -57,12 +57,13 @@ manifest 的 `pluginSdkVersion` 必须与宿主 SDK 主版本一致；`minHostVe
 - `ui.action`：处理 action 与动态数据源。
 - `storage.private`：访问插件私有存储。
 - `device.camera`：通过宿主调起系统相机拍摄照片。
+- `device.scan`：通过宿主内置扫码页扫描二维码（仅 APK 插件；插件不直接申请相机权限）。
 - `notification.send`：通过宿主向通知栏发送通知。
 - `notification.schedule`：由宿主按插件声明的时间定时回调插件并发送通知；插件进程不常驻。
 - `calendar.write`：通过宿主向系统日历写入事件。
 - `network.lan`：通过宿主创建或加入手机热点 / 局域网双人联机会话；插件不直接持有网络权限。
 
-每项能力必须有 `reason`。启用前宿主展示用途并请求用户确认；新增能力需要重新授权。`device.camera`、`notification.send`、`notification.schedule`、`calendar.write`、`network.lan` 只对 APK 插件开放，调用方式见第 9 节。
+每项能力必须有 `reason`。启用前宿主展示用途并请求用户确认；新增能力需要重新授权。`device.camera`、`device.scan`、`notification.send`、`notification.schedule`、`calendar.write`、`network.lan` 只对 APK 插件开放，调用方式见第 9 节。
 
 ## 3. Action
 
@@ -96,6 +97,7 @@ fun interface PluginActionHandler {
 | `Navigate` | `pageId`、`params` | 打开插件页面 |
 | `Refresh` | 无 | 重新加载当前页面数据 |
 | `ExportImage` | `fileName`、`pngBytes` | 导出 PNG；APK 插件可用分片 |
+| `RequestQrScan` | `onResultActionId`、`title?`、`hint?` | 请求宿主打开内置扫码页（需授权 `device.scan`）；扫码成功后宿主以 `onResultActionId` 再调用插件一次，并把文本放在 `params["qr_payload"]`（见 `PluginQrScanContract`）；用户取消不回调 |
 | `Failure` | `message` | 失败提示 |
 
 ### 页面动作 `PluginAction`
@@ -301,6 +303,7 @@ APK 插件通过宿主导出的 `ContentProvider` 反向调用设备的摄像头
 | `notification.schedule` | `scheduleSync` | 无 | `{}`；宿主异步重新排程，不在本次调用里回调插件 |
 | `calendar.write` | `insertCalendarEvent` | `HostCalendarEventRequest` | `HostCalendarEventResult` |
 | `device.camera` | `capturePhoto` | `HostCameraCaptureRequest`；extras 必须含 mutable `PendingIntent` | `HostCameraCaptureResult`（立即返回 accepted，拍摄结果异步回传） |
+| 无（仅探测） | `qrScanSupported` | 无 | `{}`：宿主支持内置扫码页时返回成功；旧宿主返回未知方法错误，插件据此提示升级/回退手输 |
 | `ui.action` | `shareFile` | `HostShareFileRequest` | `HostShareFileResult`；宿主代插件调起系统分享面板 |
 | `network.lan` | `lanHostStart` | `HostLanStartRequest` | `HostLanStatusResult`；本地绑定完成后返回，accept/握手/事件异步 |
 | `network.lan` | `lanHostStop` | 无 | `HostLanStatusResult`（inactive） |
@@ -372,6 +375,12 @@ contentResolver.call(
 - 不传 `calendarId` 时使用主日历；没有可写日历时返回错误。
 - `endMillis` 必须晚于 `startMillis`；全天事件按本地日期换算为 UTC 日期。
 - 标题最多 200 字，描述最多 4000 字，地点最多 500 字。
+
+### 扫码
+
+- 宿主支持 `qrCode` 节点：插件在数据源返回 `PluginDataResult.qrCode = PluginQrCodeData(payload, label, hint)`，宿主在本地生成二维码（`payload` 为空时不渲染）。
+- 插件 action 返回 `PluginActionResult.RequestQrScan(onResultActionId, title, hint)` 时，宿主校验 `device.scan` 能力授权后打开内置扫码页（Camera2 预览 + ZXing 本地解码）；用户取消则不回调，识别成功则以 `actionId = onResultActionId` 再调用插件一次并附带 `qr_payload`。
+- 宿主会申请 `CAMERA` 运行时权限；拒绝后扫码页提示授权失败并返回，不会崩溃。扫码识别完全在本地完成，不上传图像。
 
 ### 摄像头
 

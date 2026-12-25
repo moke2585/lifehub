@@ -13,6 +13,9 @@ object PluginCapabilities {
     /** 通过宿主调起系统相机拍摄照片；不直接授予相机权限。 */
     const val DEVICE_CAMERA: String = "device.camera"
 
+    /** 通过宿主内置扫码页扫描二维码；不直接授予相机权限。 */
+    const val DEVICE_SCAN: String = "device.scan"
+
     /** 通过宿主向通知栏发送通知。 */
     const val NOTIFICATION_SEND: String = "notification.send"
 
@@ -29,6 +32,7 @@ object PluginCapabilities {
         UI_ACTION,
         PRIVATE_STORAGE,
         DEVICE_CAMERA,
+        DEVICE_SCAN,
         NOTIFICATION_SEND,
         NOTIFICATION_SCHEDULE,
         CALENDAR_WRITE,

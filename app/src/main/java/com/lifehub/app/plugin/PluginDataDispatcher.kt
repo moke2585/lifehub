@@ -121,6 +121,17 @@ class PluginDataDispatcher(
         if (result.periodLabel.length > PluginDataLimits.MAX_TEXT_LENGTH) {
             throw IllegalArgumentException("数据源周期标签过长")
         }
+        result.qrCode?.let { qr ->
+            if (qr.payload.length > PluginDataLimits.MAX_QR_PAYLOAD_LENGTH) {
+                throw IllegalArgumentException("二维码内容超过上限 ${PluginDataLimits.MAX_QR_PAYLOAD_LENGTH}")
+            }
+            if (qr.label.length > PluginDataLimits.MAX_QR_LABEL_LENGTH) {
+                throw IllegalArgumentException("二维码标题超过上限 ${PluginDataLimits.MAX_QR_LABEL_LENGTH}")
+            }
+            if (qr.hint.length > PluginDataLimits.MAX_QR_HINT_LENGTH) {
+                throw IllegalArgumentException("二维码说明超过上限 ${PluginDataLimits.MAX_QR_HINT_LENGTH}")
+            }
+        }
         result.bars.forEach { bar ->
             require(bar.label.isNotBlank()) { "柱状图条目缺少标签" }
             require(bar.label.length <= PluginDataLimits.MAX_TEXT_LENGTH) { "柱状图标签过长" }

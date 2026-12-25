@@ -383,6 +383,8 @@ fun PluginPageRenderer(
                             )
                         }
 
+                        is PluginActionResult.RequestQrScan -> Unit
+
                         PluginActionResult.Success -> Unit
                     }
                 }
@@ -842,6 +844,11 @@ private fun RenderNode(
             node = node,
             data = pageData[node.sourceId],
             onRegionTrigger = onRegionTrigger,
+        )
+
+        is PluginNode.QrCode -> PluginQrCodeView(
+            node = node,
+            data = pageData[node.sourceId],
         )
 
         is PluginNode.ActionButton -> PluginActionButtonView(

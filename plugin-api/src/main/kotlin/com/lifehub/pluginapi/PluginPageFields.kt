@@ -119,6 +119,7 @@ object PluginPageFields {
                     is PluginNode.Calendar -> addSource(node.sourceId)
                     is PluginNode.ActionButton -> addSource(node.sourceId)
                     is PluginNode.MotionBoard -> addSource(node.sourceId)
+                    is PluginNode.QrCode -> addSource(node.sourceId)
                     is PluginNode.Section -> visit(node.children)
                     is PluginNode.Row -> visit(node.children)
                     is PluginNode.When -> visit(node.children)
