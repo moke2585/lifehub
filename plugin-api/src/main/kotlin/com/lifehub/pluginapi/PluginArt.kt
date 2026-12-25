@@ -43,6 +43,10 @@ object PluginArtLimits {
     const val MAX_HEADER_HEIGHT: Int = 640
     const val MAX_HEADER_PIXELS: Int = MAX_HEADER_WIDTH * MAX_HEADER_HEIGHT
 
+    const val MAX_BOARD_WIDTH: Int = 1440
+    const val MAX_BOARD_HEIGHT: Int = 1440
+    const val MAX_BOARD_PIXELS: Int = MAX_BOARD_WIDTH * MAX_BOARD_HEIGHT
+
     /** 仅允许小写扩展名。 */
     val ALLOWED_EXTENSIONS: List<String> = listOf(".png", ".webp")
 
@@ -60,21 +64,25 @@ object PluginArtLimits {
     enum class Kind {
         ICON,
         HEADER,
+        BOARD,
     }
 
     fun maxWidth(kind: Kind): Int = when (kind) {
         Kind.ICON -> MAX_ICON_WIDTH
         Kind.HEADER -> MAX_HEADER_WIDTH
+        Kind.BOARD -> MAX_BOARD_WIDTH
     }
 
     fun maxHeight(kind: Kind): Int = when (kind) {
         Kind.ICON -> MAX_ICON_HEIGHT
         Kind.HEADER -> MAX_HEADER_HEIGHT
+        Kind.BOARD -> MAX_BOARD_HEIGHT
     }
 
     fun maxPixels(kind: Kind): Int = when (kind) {
         Kind.ICON -> MAX_ICON_PIXELS
         Kind.HEADER -> MAX_HEADER_PIXELS
+        Kind.BOARD -> MAX_BOARD_PIXELS
     }
 
     /** 宽高与像素均不超限（宽高需为正数）。 */

@@ -117,6 +117,11 @@ class MotionBoardDataValidatorTest {
         assertEquals("art/tile.png", sanitized.items[0].artAsset)
         assertNull(sanitized.items[1].artAsset)
         assertNull(sanitized.items[2].artAsset)
+
+        val bgOk = validateMotionBoardData(PluginMotionBoardData(backgroundAsset = "art/board_gomoku.png"))!!
+        assertEquals("art/board_gomoku.png", bgOk.backgroundAsset)
+        val bgBad = validateMotionBoardData(PluginMotionBoardData(backgroundAsset = "../evil.png"))!!
+        assertNull(bgBad.backgroundAsset)
     }
 
     @Test

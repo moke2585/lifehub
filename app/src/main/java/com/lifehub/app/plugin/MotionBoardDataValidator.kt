@@ -64,6 +64,7 @@ internal fun validateMotionBoardData(data: PluginMotionBoardData?): PluginMotion
         subtitle = data.subtitle.take(PluginDataLimits.MAX_TEXT_LENGTH),
         revision = data.revision.coerceAtLeast(0),
         defaultDurationMs = duration,
+        backgroundAsset = data.backgroundAsset?.takeIf(::isSafeMotionAssetPath),
     )
 }
 

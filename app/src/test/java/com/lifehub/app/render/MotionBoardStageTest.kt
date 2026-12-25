@@ -186,28 +186,111 @@ class MotionBoardStageTest {
     }
 
     @Test
-    fun singleSlotQueueKeepsLatestPendingAndIgnoresStaleTimeouts() {
-        val queue = MotionBoardActionQueue()
+    fun resolveCellSnapsGapTapsToNearestCellAndRejectsOutsideBoard() {
+        // 12x12，棋盘宽 1200、gap 12 -> 单元格宽 (1200 - 132)/12 = 89，步长 101；第 5/6 列缝隙中心 x = 600
+        assertEquals(
+            6 to 6,
+            resolveMotionBoardCell(
+                x = 600f,
+                y = 600f,
+                rows = 12,
+                cols = 12,
+                boardWidthPx = 1200f,
+                boardHeightPx = 1200f,
+                gapPx = 12f,
+            ),
+        )
+        assertEquals(
+            0 to 0,
+            resolveMotionBoardCell(
+                x = 0f,
+                y = 0f,
+                rows = 12,
+                cols = 12,
+                boardWidthPx = 1200f,
+                boardHeightPx = 1200f,
+                gapPx = 12f,
+            ),
+        )
+        assertEquals(
+            11 to 11,
+            resolveMotionBoardCell(
+                x = 1200f,
+                y = 1200f,
+                rows = 12,
+                cols = 12,
+                boardWidthPx = 1200f,
+                boardHeightPx = 1200f,
+                gapPx = 12f,
+            ),
+        )
+        assertNull(
+            resolveMotionBoardCell(
+                x = -1f,
+                y = 10f,
+                rows = 12,
+                cols = 12,
+                boardWidthPx = 1200f,
+                boardHeightPx = 1200f,
+                gapPx = 12f,
+            ),
+        )
+        assertNull(
+            resolveMotionBoardCell(
+                x = 10f,
+                y = 1201f,
+                rows = 12,
+                cols = 12,
+                boardWidthPx = 1200f,
+                boardHeightPx = 1200f,
+                gapPx = 12f,
+            ),
+        )
+    }
+
+    @Test
+    fun labelSizeScalesWithTileSizeAndTextLength() {
+        assertEquals(44f, motionBoardLabelSizeSp(minSideDp = 120f, labelLength = 2, hasSubLabel = false), 0.01f)
+        assertEquals(36f, motionBoardLabelSizeSp(minSideDp = 120f, labelLength = 3, hasSubLabel = false), 0.01f)
+        assertEquals(28f, motionBoardLabelSizeSp(minSideDp = 120f, labelLength = 4, hasSubLabel = false), 0.01f)
+        assertEquals(
+            44f * 0.85f,
+            motionBoardLabelSizeSp(minSideDp = 120f, labelLength = 1, hasSubLabel = true),
+            0.01f,
+        )
+    }
+
+    @Test
+    fun boundedFifoQueuePreservesOrderDropsOldestOnOverflowAndIgnoresStaleTimeouts() {
+        val queue = MotionBoardActionQueue(maxPending = 2)
         val first = PluginAction.Host("com.example.first")
         val second = PluginAction.Host("com.example.second")
         val third = PluginAction.Host("com.example.third")
+        val fourth = PluginAction.Host("com.example.fourth")
 
         val dispatched = queue.submit(first)
         assertNotNull(dispatched)
         assertEquals(first, dispatched!!.action)
 
-        // 在途期间只保留最后一个方向动作
+        // 在途期间按 FIFO 缓冲最多 2 步，超容量时淘汰最旧的 second，保留 third -> fourth
         assertNull(queue.submit(second))
         assertNull(queue.submit(third))
+        assertNull(queue.submit(fourth))
 
-        // 数据刷新到达：释放并返回缓存动作，重新占用槽位
-        val next = queue.complete(dispatched.token)
-        assertNotNull(next)
-        assertEquals(third, next!!.action)
+        // 数据刷新到达：按顺序先派发 third
+        val next1 = queue.complete(dispatched.token)
+        assertNotNull(next1)
+        assertEquals(third, next1!!.action)
 
         // 旧请求的迟到超时被 token 忽略
         assertNull(queue.complete(dispatched.token))
-        // third 完成且没有更多缓存动作时释放槽位
+
+        // third 完成：派发 fourth
+        val next2 = queue.complete(next1.token)
+        assertNotNull(next2)
+        assertEquals(fourth, next2!!.action)
+
+        // fourth 完成且队列空时释放槽位
         assertNull(queue.complete())
         assertNull(queue.complete())
         val again = queue.submit(second)

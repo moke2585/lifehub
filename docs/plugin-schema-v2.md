@@ -165,8 +165,9 @@ python tools/generate_v1_pages.py --check
 
 - 布局：`GRID` 使用 `row/col/rowSpan/colSpan`（适用于 2048、华容道、数独、扫雷）；`NORMALIZED` 使用中心点 `x/y`（0–1）与 `widthFraction/heightFraction`（0 < v ≤ 1，缺省 0.16）。
 - 元素：`shape` 取 `ROUNDED_RECT`/`CIRCLE`/`PILL`/`CARD`（`CIRCLE` 取短边保持正圆）；`tone` 取 `NEUTRAL`/`PRIMARY`/`SECONDARY`/`TERTIARY`/`POSITIVE`/`NEGATIVE`/`MUTED`，由宿主映射到 `MaterialTheme.colorScheme` 语义角色；`level`（0–12）用于色阶/描边；`artAsset` 为相对插件资产根目录的 PNG/WebP 路径（复用 `PluginArtRepository` 安全解码，缺失或失败时回退 `leadingText`/`label`）。
+- 舞台底图：`backgroundAsset`（可选）为相对插件资产根目录的 PNG/WebP 路径（最大 1440×1440，复用 `PluginArtRepository` 安全解码）；加载成功时铺满舞台并自动隐藏默认空网格（配合 `gapDp: 0` 可让棋子与棋盘交叉线精确对齐），缺失、非法或旧宿主自动回退默认空网格。
 - 动效：`motion` 缺省继承 `defaultMotion`，取 `SLIDE`（直线 tween）、`SPRING`（弹性）、`ARC`（抛物线弧度跳跃）、`FADE_SCALE`（原地淡入缩放）；`defaultDurationMs` 钳制到 80–600ms。`spawned: true` 首次进入播放弹出动画；`merged: true` 按 `revision` 播放轻弹脉冲。
-- 手势：按主轴锁定四向滑动，只有该方向绑定了 `swipe*Action` 才消费手势，未绑定时页面仍可正常滚动；同一次动作 + 数据刷新在途时最多缓存 1 个待执行方向动作。`itemAction` 点选元素时附带 `itemId`、`row`、`col` 与元素 `params`；`cellAction` 仅在 GRID 空白格触发并附带 `row`、`col`；`locked: true` 禁用全部滑动与点击。
+- 手势：按主轴锁定四向滑动，只有该方向绑定了 `swipe*Action` 才消费手势，未绑定时页面仍可正常滚动；同一次动作 + 数据刷新在途时按 FIFO 缓冲最多 3 个待执行方向动作（超容量淘汰最旧动作）。`itemAction` 点选元素时附带 `itemId`、`row`、`col` 与元素 `params`；`cellAction` 在 GRID 空白区域触发（含格间细缝自动吸附最近格）并附带 `row`、`col`；`locked: true` 禁用全部滑动与点击。
 - 局部刷新：动作返回 `PluginActionResult.Refresh(sourceIds = listOf("<boardSourceId>"))` 时宿主只刷新该数据源；收到新数据后释放缓冲并派发缓存动作。
 - 无障碍：舞台注册上/下/左/右滑的 `CustomAccessibilityAction`，TalkBack 用户可使用等价操作。
 - 数据校验（宿主安全降级）：`items` 最多 144；重复/空白 `id`、越界坐标或超出网格跨度的元素被丢弃；非法比例字段置空回退默认值；`label` 截断到 24 字、`subLabel` 16 字、`level` 钳制 0–12；不合法 `artAsset` 置空回退文字。

@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -191,6 +192,65 @@ internal fun motionBoardCenteredSquare(rect: MotionBoardRect): MotionBoardRect {
     )
 }
 
+/**
+ * 网格点击坐标解析：将棋盘范围内的任意点（含单元格间隙 gapPx）吸附到最近的格子，
+ * 避免五子棋等密集棋盘在细缝处点击无响应。
+ */
+internal fun resolveMotionBoardCell(
+    x: Float,
+    y: Float,
+    rows: Int,
+    cols: Int,
+    boardWidthPx: Float,
+    boardHeightPx: Float,
+    gapPx: Float,
+): Pair<Int, Int>? {
+    if (rows <= 0 || cols <= 0 || boardWidthPx <= 0f || boardHeightPx <= 0f) return null
+    if (x < 0f || x > boardWidthPx || y < 0f || y > boardHeightPx) return null
+    val cellWidth = (boardWidthPx - gapPx * (cols - 1)) / cols
+    val cellHeight = (boardHeightPx - gapPx * (rows - 1)) / rows
+    if (cellWidth <= 0f || cellHeight <= 0f) return null
+    val col = ((x + gapPx / 2f) / (cellWidth + gapPx)).toInt().coerceIn(0, cols - 1)
+    val row = ((y + gapPx / 2f) / (cellHeight + gapPx)).toInt().coerceIn(0, rows - 1)
+    return row to col
+}
+
+/** 按格子短边、文案长度与是否有副标计算主文案字号（sp），兼容平板大格与多位数字。 */
+internal fun motionBoardLabelSizeSp(
+    minSideDp: Float,
+    labelLength: Int,
+    hasSubLabel: Boolean,
+): Float {
+    val side = minSideDp.coerceAtLeast(0f)
+    val raw = when {
+        labelLength >= 4 -> (side * 0.27f).coerceIn(10f, 28f)
+        labelLength == 3 -> (side * 0.34f).coerceIn(10f, 36f)
+        else -> (side * 0.42f).coerceIn(10f, 44f)
+    }
+    return if (hasSubLabel) (raw * 0.85f).coerceAtLeast(10f) else raw
+}
+
+/**
+ * 按 level 拉开色调层级：level=0 保持原语义角色色；level>0 时增强向强调色过渡并按亮度保证文字可读性。
+ */
+internal fun motionBoardItemColors(
+    container: Color,
+    content: Color,
+    accent: Color,
+    level: Int,
+): Pair<Color, Color> {
+    val clamped = level.coerceIn(0, PluginDataLimits.MAX_MOTION_LEVEL)
+    if (clamped == 0) return container to content
+    val ratio = clamped / PluginDataLimits.MAX_MOTION_LEVEL.toFloat()
+    val resolvedContainer = lerp(container, accent, 0.10f + 0.54f * ratio)
+    val resolvedContent = if (resolvedContainer.luminance() < 0.45f) {
+        Color.White
+    } else {
+        content
+    }
+    return resolvedContainer to resolvedContent
+}
+
 /** 主方向锁定：|dx| >= |dy| 判左右，否则判上下。 */
 internal fun resolveMotionSwipe(
     dx: Float,
@@ -207,20 +267,26 @@ internal fun resolveMotionSwipe(
 }
 
 /**
- * 单槽缓冲：一次 action + 数据刷新在途时只保留一个待执行方向动作（后到覆盖），
- * 刷新到达或超时释放后立即派发；通过 token 忽略过期的超时回调。
+ * 有界快滑缓冲队列：一次 action + 数据刷新在途时按先后顺序缓存最多 [maxPending] 个待执行动作，
+ * 超出容量时淘汰队首最旧动作以保证最新意图不丢；刷新到达或超时释放后依次派发。
  */
-internal class MotionBoardActionQueue {
+internal class MotionBoardActionQueue(
+    private val maxPending: Int = 3,
+) {
 
     data class Dispatch(val token: Int, val action: PluginAction)
 
     private var token = 0
     private var inFlight = false
-    private var pending: PluginAction? = null
+    private val pending = ArrayDeque<PluginAction>()
 
     fun submit(action: PluginAction): Dispatch? {
         if (inFlight) {
-            pending = action
+            val limit = maxPending.coerceAtLeast(1)
+            while (pending.size >= limit) {
+                pending.removeFirst()
+            }
+            pending.addLast(action)
             return null
         }
         inFlight = true
@@ -232,19 +298,18 @@ internal class MotionBoardActionQueue {
     fun complete(completedToken: Int? = null): Dispatch? {
         if (!inFlight) return null
         if (completedToken != null && completedToken != token) return null
-        val next = pending
+        val next = pending.removeFirstOrNull()
         if (next == null) {
             inFlight = false
             return null
         }
-        pending = null
         token += 1
         return Dispatch(token, next)
     }
 
     fun reset() {
         inFlight = false
-        pending = null
+        pending.clear()
     }
 }
 
@@ -481,19 +546,16 @@ private fun MotionBoardStage(
                         position.y >= rect.y && position.y <= rect.y + rect.height
                 }
                 if (hitItem) return@detectTapGestures
-                val cellWidth = (boardWidthPx - gapPx * (cols - 1)) / cols
-                val cellHeight = (boardHeightPx - gapPx * (rows - 1)) / rows
-                if (cellWidth <= 0f || cellHeight <= 0f) return@detectTapGestures
-                val col = ((position.x + gapPx / 2f) / (cellWidth + gapPx)).toInt()
-                val row = ((position.y + gapPx / 2f) / (cellHeight + gapPx)).toInt()
-                if (col !in 0 until cols || row !in 0 until rows) return@detectTapGestures
-                val cellLeft = col * (cellWidth + gapPx)
-                val cellTop = row * (cellHeight + gapPx)
-                if (position.x < cellLeft || position.x > cellLeft + cellWidth ||
-                    position.y < cellTop || position.y > cellTop + cellHeight
-                ) {
-                    return@detectTapGestures
-                }
+                val cell = resolveMotionBoardCell(
+                    x = position.x,
+                    y = position.y,
+                    rows = rows,
+                    cols = cols,
+                    boardWidthPx = boardWidthPx,
+                    boardHeightPx = boardHeightPx,
+                    gapPx = gapPx,
+                ) ?: return@detectTapGestures
+                val (row, col) = cell
                 currentTrigger(
                     action,
                     mapOf("row" to row.toString(), "col" to col.toString()),
@@ -520,8 +582,32 @@ private fun MotionBoardStage(
             .then(swipeModifier)
             .then(cellModifier)
 
+        val artRepository = LocalPluginArtRepository.current
+        val pluginId = identity?.pluginId.orEmpty()
+        val pluginVersion = identity?.pluginVersion.orEmpty()
+        val backgroundAsset = board.backgroundAsset
+        val backgroundBitmap by produceState<ImageBitmap?>(
+            initialValue = null,
+            pluginId,
+            pluginVersion,
+            backgroundAsset,
+        ) {
+            value = if (artRepository != null && pluginId.isNotBlank() && !backgroundAsset.isNullOrBlank()) {
+                artRepository.loadMotionBackground(pluginId, pluginVersion, backgroundAsset)
+            } else {
+                null
+            }
+        }
+
         Box(modifier = boardModifier) {
-            if (node.layout == PluginMotionLayout.GRID && node.showEmptyCells) {
+            if (backgroundBitmap != null) {
+                Image(
+                    bitmap = backgroundBitmap!!,
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (node.layout == PluginMotionLayout.GRID && node.showEmptyCells) {
                 MotionBoardEmptyCells(
                     rows = rows,
                     cols = cols,
@@ -817,15 +903,20 @@ private fun MotionBoardItemFace(
         PluginMotionShape.CARD -> RoundedCornerShape(14.dp)
     }
     val roles = motionToneRoles(item.tone)
-    val levelRatio = item.level.coerceIn(0, PluginDataLimits.MAX_MOTION_LEVEL) /
-        PluginDataLimits.MAX_MOTION_LEVEL.toFloat()
-    val container = lerp(roles.container, roles.accent, 0.12f * levelRatio)
-    val borderColor = lerp(roles.border, roles.accent, 0.25f + 0.5f * levelRatio)
+    val level = item.level.coerceIn(0, PluginDataLimits.MAX_MOTION_LEVEL)
+    val levelRatio = level / PluginDataLimits.MAX_MOTION_LEVEL.toFloat()
+    val (container, contentColor) = motionBoardItemColors(
+        container = roles.container,
+        content = roles.content,
+        accent = roles.accent,
+        level = level,
+    )
+    val borderColor = lerp(roles.border, roles.accent, 0.25f + 0.65f * levelRatio)
     val isCard = item.shape == PluginMotionShape.CARD
-    val border = if (isCard || item.level > 0) {
-        BorderStroke(1.dp, borderColor)
-    } else {
-        null
+    val border = when {
+        level >= 10 -> BorderStroke(2.dp, borderColor)
+        isCard || level > 0 -> BorderStroke(1.dp, borderColor)
+        else -> null
     }
 
     val artRepository = LocalPluginArtRepository.current
@@ -846,6 +937,12 @@ private fun MotionBoardItemFace(
         .ifBlank { item.leadingText }
         .ifBlank { item.id }
 
+    val resolvedSurfaceColor = when {
+        bitmap == null -> container
+        level == 0 -> Color.Transparent
+        else -> container.copy(alpha = 0.28f)
+    }
+
     Surface(
         modifier = Modifier
             .offset { offset }
@@ -856,8 +953,8 @@ private fun MotionBoardItemFace(
                 this.alpha = alpha
             },
         shape = shape,
-        color = container,
-        contentColor = roles.content,
+        color = resolvedSurfaceColor,
+        contentColor = contentColor,
         border = border,
         shadowElevation = if (isCard) 2.dp else 0.dp,
     ) {
@@ -880,7 +977,7 @@ private fun MotionBoardItemFace(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(4.dp),
+                        .padding(2.dp),
                 )
             } else {
                 MotionBoardItemFallback(item = item, minSideDp = minSideDp)
@@ -895,7 +992,11 @@ private fun MotionBoardItemFallback(
     minSideDp: Dp,
 ) {
     val side = minSideDp.value.coerceAtLeast(0f)
-    val labelSize = (side * 0.36f).coerceIn(10f, 30f)
+    val labelSize = motionBoardLabelSizeSp(
+        minSideDp = side,
+        labelLength = item.label.length,
+        hasSubLabel = item.subLabel.isNotBlank(),
+    )
     val subLabelSize = (side * 0.18f).coerceIn(8f, 12f)
     val leadingSize = (side * 0.32f).coerceIn(10f, 26f)
     val hasLabel = item.label.isNotBlank()

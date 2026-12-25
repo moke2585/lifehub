@@ -102,6 +102,24 @@ class PluginArtRepository(
         return load(ArtKey(pluginId, version, assetPath, PluginArtLimits.Kind.ICON))
     }
 
+    /**
+     * 加载 motionBoard 舞台底图（PNG/WebP，允许最大 1440×1440）。
+     * 加载中、路径非法、缺失或解码失败时返回 null，由舞台自动回退默认空网格。
+     */
+    suspend fun loadMotionBackground(
+        pluginId: String,
+        version: String,
+        path: String?,
+    ): ImageBitmap? {
+        val assetPath = path?.takeIf { it.isNotBlank() } ?: return null
+        if (!PluginPathRules.isSafeAssetPath(assetPath) ||
+            !PluginArtLimits.hasAllowedExtension(assetPath)
+        ) {
+            return null
+        }
+        return load(ArtKey(pluginId, version, assetPath, PluginArtLimits.Kind.BOARD))
+    }
+
     /** 清理某个插件的全部缓存；插件刷新、升级、卸载或数据清除后调用。 */
     fun invalidate(pluginId: String) {
         cache.snapshot().keys.forEach { key ->

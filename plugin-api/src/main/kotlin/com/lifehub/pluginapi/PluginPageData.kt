@@ -241,6 +241,11 @@ data class PluginMotionBoardData(
     val defaultMotion: PluginMotionStyle = PluginMotionStyle.SLIDE,
     /** 过渡时长（毫秒），宿主钳制到 80..600ms。 */
     val defaultDurationMs: Int = 140,
+    /**
+     * 可选：相对插件资产根目录的舞台底图 PNG/WebP 路径（如棋盘网格/楚河汉界/星位）。
+     * 加载成功时宿主铺满舞台并自动隐藏默认空网格，缺失/非法/旧宿主自动回退空网格。
+     */
+    val backgroundAsset: String? = null,
 )
 
 /** qrCode 节点使用的数据：宿主在本地把 [payload] 编码为二维码；payload 为空时节点不渲染。 */
