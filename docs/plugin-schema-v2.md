@@ -177,8 +177,21 @@
 | 二维码尺寸 `sizeDp` | 96–320 |
 | 二维码内容 / 标题 / 说明长度 | 512 / 40 / 120 |
 | 翻书阅读器页数 / 单页贴纸数 / 正文长度 | 120 / 24 / 4000 |
+| 离线沙箱舞台 `webStage` 单文件上限 | 4 MiB（仅限当前插件包内安全相对路径） |
 
 其余上限与 v1 相同，见 [plugin-schema-v1.md](plugin-schema-v1.md)。
+
+## 渲染架构演进：三轨分层设计
+
+为兼顾“高频工具页面的零负担一致性”与“游戏/剧本杀/创意插件的极高画面自由度”，宿主采用三轨分层演进架构：
+
+1. **工具轨（SDUI 声明式积木，当前主力）**：记账、备忘、经期、表单、设置与历史记录页继续使用 schema v2 声明式节点，秒开、低内存、全平台 Material 3 视觉统一。
+2. **沉浸轨（离线沙箱 `webStage`，已落地）**：
+   - 节点类型 `"webStage"`，通过 `entryAsset` 加载当前插件包内的本地 HTML/CSS/JS/Canvas/SVG/图片/音频；
+   - 宿主以 `https://plugin.lifehub.local/` 虚拟域名拦截映射插件资产，**默认阻断外网加载、禁止 `file://` 与跨插件访问**；
+   - 通过 `window.LifeHub` JSBridge 暴露 `callAction(actionId, params)`、`navigate(pageId, params)`、`haptic(style)`、`getData()` 与 `onData(cb)`（数据源刷新自动推送 `lifehub:data` 事件）；所有存储、权限审批与联机同步仍由插件 Kotlin 逻辑与宿主沙箱统一管控。
+3. **高性能原生轨（原生 Android `View` / `Canvas` 接口，预留方向）**：
+   - 面向未来 60–120fps 重度游戏或专业画板场景，预留由插件提供标准 Android `View` / `SurfaceView`（**不直接暴露 `@Composable`**，以规避 Compose 编译器 ABI 强耦合崩溃风险）的扩展方向；按需引入时复用宿主现有权限与生命周期管理。
 
 ## 编写建议
 
