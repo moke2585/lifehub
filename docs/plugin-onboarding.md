@@ -50,7 +50,7 @@
 | `gradle/libs.versions.toml` | 通常无需改（AGP/Kotlin 需与宿主同步） |
 | `build.gradle.kts`（根） | namespace；`api("com.lifehub:plugin-api:...")` 版本来自 `lifehubSdkVersion` |
 | `apk/build.gradle.kts` | namespace、`applicationId`、`versionCode`/`versionName` |
-| `src/main/assets/plugins/<pluginId>/manifest.json` | pluginId、名称、能力、页面（`pages-v2/` 为手写源） |
+| `src/main/assets/plugins/<pluginId>/manifest.json` | pluginId、名称、能力、页面（`pages/*.json` 纯 v2 单轨） |
 | `apk/.../AndroidManifest.xml` | 三个静态元数据 `com.lifehub.plugin.apk.id/protocol/assets` + provider authority |
 | `src/test/.../XxxPackageValidationTest.kt` | 类名（dev-harness 自检，`testDebugUnitTest` 自动执行） |
 | `.github/workflows/release.yml` | 产物名 `<x>-apk-release.apk`、manifest 路径、Release 说明文案 |
@@ -77,9 +77,9 @@ apksigner verify --print-certs app-release.apk \
 
 ## 4. manifest 与页面（速览）
 
-manifest 声明：`pluginId`、名称、版本、`minHostVersion`、`pluginSdkVersion`、**capabilities（每个能力必须写 `reason`）**、`entryPage`、`pages`（每页 `id`/`title`/`file`/可选 `fileV2`）、`dataSchemaVersion`、可选 `quickCreate` / `homeWidgets` / `search` / `aiTools`。
+manifest 声明：`pluginId`、名称、版本、`minHostVersion`、`pluginSdkVersion`、**capabilities（每个能力必须写 `reason`）**、`entryPage`、`pages`（每页 `id`/`title`/`file`）、`dataSchemaVersion`、可选 `quickCreate` / `homeWidgets` / `search` / `aiTools`。
 
-页面为 JSON 声明式 schema，**双轨发布**：`pages-v2/` 是唯一手写源（`schemaVersion: 2`），`pages/` 由宿主 `python tools/generate_v1_pages.py` 生成（`schemaVersion: 1`，供旧宿主回退，**禁止手改**）；两轨的 pageId、输入 id、数据源 id、动作引用必须语义一致。
+页面为 JSON 声明式 schema，采用**纯 v2 单轨**：直接将 `"schemaVersion": 2` 页面放在 `pages/<pageId>.json`，`manifest.json` 仅需填写 `file`（无需 `pages-v2/`、`fileV2` 或 `x-v1`）。
 
 节点全集、字段与限额见 [页面 schema v2](plugin-schema-v2.md) / [v1](plugin-schema-v1.md)；主页小组件见 [home-widget-schema-v1.md](home-widget-schema-v1.md)。
 
@@ -108,7 +108,7 @@ manifest 声明：`pluginId`、名称、版本、`minHostVersion`、`pluginSdkVe
 }
 ```
 
-**② `pages/home.json`**（同一页面必须同时提供 `pages-v2/` 双轨源，见第 4 节）：
+**② `pages/home.json`**（`schemaVersion: 2` 单轨页面）：
 
 ```json
 {
@@ -207,7 +207,7 @@ manifest 的 `aiTools` 声明 + 独立 `ai_tools.json`（≤ 64 KiB）；命名�
 ## 7. 验证闭环
 
 ```powershell
-# 1. 单元测试 + 包自检（dev-harness 校验本插件 manifest/页面/双轨一致性）
+# 1. 单元测试 + 包自检（dev-harness 校验本插件 manifest/页面/资源）
 .\gradlew.bat testDebugUnitTest
 
 # 2. 调试 APK
@@ -228,7 +228,7 @@ adb logcat -s LifeHub
 .\gradlew.bat :dev-harness:run --args="path\to\plugin"   # 在宿主仓库执行
 ```
 
-改 `pages-v2/` 后需重新生成 `pages/`（可选步骤）：生成器**按目录名自动扫描**——把你的插件仓库命名为 `lifehub-plugin-<x>` 并克隆到宿主仓库同级目录，然后在宿主仓库运行 `python tools/generate_v1_pages.py` 即可（无参数）；否则脚本找不到你的页面。
+页面文件直接编辑 `pages/<pageId>.json`（`schemaVersion: 2`）即可，无需再维护双轨回退文件。
 
 ## 8. 发布（第一方）
 

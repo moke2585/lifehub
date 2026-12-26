@@ -88,7 +88,7 @@ com.example.myplugin/
 - `PluginSchemaLimits.SUPPORTED_SCHEMA_VERSIONS = {1, 2}`：宿主当前能解析的版本集合。
 - `PluginSchemaLimits.LATEST_SCHEMA_VERSION = 2`：新页面应使用的最高版本。
 - `PluginSchemaLimits.SUPPORTED_SCHEMA_VERSION` 仅为兼容旧代码保留，等同于“最高支持版本”；新代码请使用 `LATEST_SCHEMA_VERSION` 或直接写目标版本，不要用宿主运行时常量生成页面。
-- 双轨发布：`file` 必须为 schema v1，`fileV2` 必须为 schema v2；两条轨道描述同一页面，`pageId`、输入 id、数据源 id 与动作引用必须一致。`pages/` 由 `pages-v2/` 经 `python tools/generate_v1_pages.py` 生成，不要手工维护两份；生成规则与 `x-v1` 覆盖块见 [plugin-schema-v2.md](plugin-schema-v2.md#双轨页面生成)。
+- 纯 v2 单轨发布（推荐）：所有第一方插件均直接将 `schemaVersion: 2` 页面放在 `pages/<id>.json`，`manifest.json` 仅声明 `file` 即可；宿主同时保持对旧版 v1 插件及历史 `file` + `fileV2` 双轨包的向后兼容。详情见 [plugin-schema-v2.md](plugin-schema-v2.md)。
 - `plugin-api` 的 golden fixtures（`plugin-api/src/test/resources/fixtures/pages/`）会随 `:plugin-api:test` 在 CI 中执行，用于冻结 v1/v2 解析、校验与契约行为。
 
 `geoMap` 用归一化多边形环绘制省/市/区县地图，支持省界粗线、市县界细线、点亮填充、名称标签与点选；区域可携带 `params`，宿主点选时会自动合并区域 id、名称、层级、父级与省市信息。声明 `zoomable` 后地图支持双指缩放、拖动与复位。

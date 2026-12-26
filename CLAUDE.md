@@ -4,11 +4,11 @@
 
 ## 项目定位
 
-LifeHub 是一个 Android 插件化生活聚合宿主（Kotlin + Jetpack Compose Material3）。宿主负责插件发现、能力授权、声明式页面渲染、私有存储、加密备份、插件市场与安全隔离；业务插件（记账、任务清单、旅迹、月芽）由同级独立仓库以 headless APK 分发，宿主 APK 不内置业务插件。
+LifeHub 是一个 Android 插件化生活聚合宿主（Kotlin + Jetpack Compose Material3）。宿主负责插件发现、能力授权、声明式页面渲染、私有存储、加密备份、插件市场与安全隔离；业务插件（记账、任务清单、旅迹、月芽、心迹手账、玩趣）由同级独立仓库以 headless APK 分发，宿主 APK 不内置业务插件。
 
 - 包名：Release `com.lifehub.app`，Debug `com.lifehub.app.debug`
 - minSdk 26，targetSdk/compileSdk 36；Release 仅 `arm64-v8a`
-- 插件 SDK v1，页面 schema v1，APK 协议 v2（兼容 v1），宿主设备服务协议 v1
+- 插件 SDK v1，页面 schema v2（纯 v2 单轨，兼容 v1），APK 协议 v2（兼容 v1），宿主设备服务协议 v1
 
 ## 仓库拓扑
 
@@ -18,6 +18,8 @@ lifehub/                    本仓库：宿主、plugin-api、plugin-runtime、d
 ../lifehub-plugin-memo/     任务清单插件（共享库 + apk 模块）
 ../lifehub-plugin-travel/   旅迹插件（共享库 + apk 模块）
 ../lifehub-plugin-lunasprout/ 月芽插件（共享库 + apk 模块）
+../lifehub-plugin-mindtrace/ 心迹手账插件（共享库 + apk 模块）
+../lifehub-plugin-playfun/  玩趣小游戏合集插件（共享库 + apk 模块）
 ../lifehub-plugin-index/    索引 registry.json 与签名
 ```
 
