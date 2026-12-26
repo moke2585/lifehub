@@ -1,0 +1,116 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.lifehub",
+    "module": "plugin-runtime",
+    "version": "1.6.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.11.1"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "com.lifehub",
+          "module": "plugin-api",
+          "version": {
+            "requires": "1.6.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.1.21"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "plugin-runtime-1.6.0.jar",
+          "url": "plugin-runtime-1.6.0.jar",
+          "size": 87300,
+          "sha512": "11c99fe5b5972e294cc10daee516cc77d4e96cd3c6b4982ca0704c8cb386cd72d6b9dcd7a3f1947e40f713aa4e435c2c95fc4d74fa9a90267c32f5d1f089ee18",
+          "sha256": "a8c749a6ebd4d2b838e0e04731519fbc2cc22c11567faa4b34fa7cee6d2ebdb1",
+          "sha1": "4b150d72e17f22849236beaf8359dfc08bd40ed7",
+          "md5": "190ef72e499003a1d2eb7f4e98d518e9"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "com.lifehub",
+          "module": "plugin-api",
+          "version": {
+            "requires": "1.6.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.1.21"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "plugin-runtime-1.6.0.jar",
+          "url": "plugin-runtime-1.6.0.jar",
+          "size": 87300,
+          "sha512": "11c99fe5b5972e294cc10daee516cc77d4e96cd3c6b4982ca0704c8cb386cd72d6b9dcd7a3f1947e40f713aa4e435c2c95fc4d74fa9a90267c32f5d1f089ee18",
+          "sha256": "a8c749a6ebd4d2b838e0e04731519fbc2cc22c11567faa4b34fa7cee6d2ebdb1",
+          "sha1": "4b150d72e17f22849236beaf8359dfc08bd40ed7",
+          "md5": "190ef72e499003a1d2eb7f4e98d518e9"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "plugin-runtime-1.6.0-sources.jar",
+          "url": "plugin-runtime-1.6.0-sources.jar",
+          "size": 13044,
+          "sha512": "a65399cee141f14d1c9ea11710d8ff422b768bfcf099da3996f901d9dc40783b45af903421c41cb6ad8f9c5b0b757e849f6c11e6fad201bfb201b2f73136c895",
+          "sha256": "8f350a85a5486e65f5a946547a01667ab03a774b814dc1b6471074068ea564ff",
+          "sha1": "b5361d10923c1ae1729a885048feae4aed8c6be1",
+          "md5": "0c8e7b6f2b64b9c610c161a9c561c918"
+        }
+      ]
+    }
+  ]
+}
