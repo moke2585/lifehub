@@ -18,6 +18,8 @@ data class PluginPageDocument(
     val topBarActions: List<PluginTopBarAction> = emptyList(),
     /** 可选：相对插件资产根目录的页面背景底纹 PNG/WebP 路径（如木质桌面、信纸纹理）。 */
     val backgroundAsset: String? = null,
+    /** 可选（schema v2）：为 true 时宿主自动隐藏顶栏与导航侧边栏，以全屏零白边模式渲染并仅在右上角保留暗色毛玻璃返回胶囊。 */
+    val immersive: Boolean = false,
 )
 
 @Serializable
@@ -527,6 +529,26 @@ sealed class PluginNode {
         val emptyAction: PluginAction? = null,
     ) : PluginNode()
 
+    /**
+     * 离线沙箱 WebStage 节点（schema v2）：
+     * 在严格离线沙箱中加载插件包内的本地 HTML/CSS/JS/Canvas 舞台，并通过 `window.LifeHub`
+     * JSBridge 调用插件 Action、读取数据源与触发触感反馈，实现无边界的自由画面与交互定制。
+     *
+     * 安全约束：仅允许访问当前插件包内的相对资源路径，默认禁止外网请求与越权文件访问。
+     */
+    @Serializable
+    @SerialName("webStage")
+    data class WebStage(
+        /** 插件资产根目录下的 HTML 入口文件相对路径（如 "web/redacted/index.html"）。 */
+        val entryAsset: String,
+        /** 可选数据源 ID：宿主加载并在刷新时自动通过 `lifehub:data` 事件推送最新数据快照。 */
+        val sourceId: String? = null,
+        /** true 时作为沉浸式全屏舞台撑满页面内容区；false 时按 aspectRatio 嵌入滚动页面。 */
+        val fullScreen: Boolean = true,
+        /** fullScreen = false 时的舞台宽高比（0.4..2.5）。 */
+        val aspectRatio: Float? = null,
+    ) : PluginNode()
+
     @Serializable
     @SerialName("__unknown__")
     data class Unknown(
@@ -549,7 +571,7 @@ object PluginNodeTypes {
     /** 只有 schemaVersion 2 才允许的节点类型。 */
     val V2_ONLY: Set<String> = setOf(
         "when", "pane", "cardList", "switch", "slider", "divider",
-        "banner", "keyValue", "progress", "tabs", "motionBoard", "qrCode", "bookReader",
+        "banner", "keyValue", "progress", "tabs", "motionBoard", "qrCode", "bookReader", "webStage",
     )
 
     val ALL: Set<String> = V1 + V2_ONLY

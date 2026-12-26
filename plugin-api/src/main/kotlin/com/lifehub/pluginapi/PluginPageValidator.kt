@@ -999,6 +999,34 @@ object PluginPageValidator {
                         node.emptyAction?.let { validateAction(it) }
                         node.flipAction?.let { validateAction(it) }
                     }
+
+                    is PluginNode.WebStage -> {
+                        requireV2("webStage 节点")
+                        if (!PluginPathRules.isSafeAssetPath(node.entryAsset) ||
+                            !node.entryAsset.endsWith(".html")
+                        ) {
+                            report(
+                                PluginIssueCode.INVALID_SCHEMA,
+                                "webStage 入口文件必须为安全相对路径且以 .html 结尾：${node.entryAsset}",
+                            )
+                        }
+                        node.sourceId?.let { src ->
+                            if (!dataSourcePattern.matches(src)) {
+                                report(
+                                    PluginIssueCode.INVALID_DATA_SOURCE,
+                                    "webStage 数据源 id 不合法：$src",
+                                )
+                            }
+                        }
+                        node.aspectRatio?.let { ratio ->
+                            if (!ratio.isFinite() || ratio !in 0.4f..2.5f) {
+                                report(
+                                    PluginIssueCode.INVALID_SCHEMA,
+                                    "webStage 宽高比必须在 0.4..2.5 之间",
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

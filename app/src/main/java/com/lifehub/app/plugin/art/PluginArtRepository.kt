@@ -120,6 +120,19 @@ class PluginArtRepository(
         return load(ArtKey(pluginId, version, assetPath, PluginArtLimits.Kind.BOARD))
     }
 
+    /**
+     * 为离线沙箱 webStage 读取当前插件包内的受限静态资源（HTML/CSS/JS/图片/SVG/JSON/音频）。
+     * 严格校验相对路径安全性并限制单文件最大 4 MiB，绝不允许跨插件或目录穿越访问。
+     */
+    fun readWebAssetSync(pluginId: String, path: String): ByteArray? {
+        if (pluginId.isBlank()) return null
+        val clean = path.trimStart('/')
+        if (clean.isEmpty() || !PluginPathRules.isSafeAssetPath(clean)) return null
+        val ext = clean.substringAfterLast('.', "").lowercase()
+        if (ext !in ALLOWED_WEB_ASSET_EXTENSIONS) return null
+        return runCatching { readAsset(pluginId, clean, MAX_WEB_ASSET_BYTES) }.getOrNull()
+    }
+
     /** 清理某个插件的全部缓存；插件刷新、升级、卸载或数据清除后调用。 */
     fun invalidate(pluginId: String) {
         cache.snapshot().keys.forEach { key ->
@@ -240,5 +253,12 @@ class PluginArtRepository(
     companion object {
         /** 美术位图缓存上限：16 MiB（约 5 张 1280×640 背景或 16 张 512×512 图标）。 */
         const val DEFAULT_MAX_CACHE_BYTES: Int = 16 * 1024 * 1024
+
+        /** webStage 单文件读取上限 4 MiB。 */
+        const val MAX_WEB_ASSET_BYTES: Int = 4 * 1024 * 1024
+
+        private val ALLOWED_WEB_ASSET_EXTENSIONS: Set<String> = setOf(
+            "html", "css", "js", "json", "svg", "png", "webp", "jpg", "jpeg", "woff2", "wav", "ogg", "mp3",
+        )
     }
 }

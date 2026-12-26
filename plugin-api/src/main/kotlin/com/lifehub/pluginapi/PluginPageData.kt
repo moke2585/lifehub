@@ -228,8 +228,28 @@ data class PluginMotionItem(
     val dragGroupId: String? = null,
     /** 可选旋转角度（度，-180..180），用于手贴贴纸、胶带或扇形卡牌的自然微倾感。 */
     val rotation: Float = 0f,
+    /** 为 true 且 artAsset 存在时，以 artAsset 为底图并在其上叠加 label / subLabel（适合档案卡、便签、桌游卡牌）。 */
+    val overlayLabels: Boolean = false,
     /** 点选或拖放元素时附加给 itemAction / dropAction 的额外参数。 */
     val params: Map<String, String> = emptyMap(),
+)
+
+/** 动效舞台上连接两个元素的通用关系连线（如侦探证据墙红线、思维导图/关系图谱连线）。 */
+@Serializable
+data class PluginMotionEdge(
+    val id: String,
+    /** 起点元素 ID（必须存在于同一舞台的 items 中）。 */
+    val fromId: String,
+    /** 终点元素 ID（必须存在于同一舞台的 items 中）。 */
+    val toId: String,
+    /** 可选：连线中点标签徽章（如“时间线矛盾”、“同谋”）。 */
+    val label: String = "",
+    /** 语义色调；宿主映射到对应语义颜色（NEGATIVE 为经典红色）。 */
+    val tone: PluginMotionTone = PluginMotionTone.NEGATIVE,
+    /** 是否绘制为虚线（如待验证推测连线）。 */
+    val dashed: Boolean = false,
+    /** 线宽（dp），宿主钳制到 1f..6f。 */
+    val strokeWidthDp: Float = 2.5f,
 )
 
 /** motionBoard 节点使用的通用动效舞台数据；与 metrics 可共用同一数据源。 */
@@ -239,6 +259,8 @@ data class PluginMotionBoardData(
     val rows: Int = 4,
     val cols: Int = 4,
     val items: List<PluginMotionItem> = emptyList(),
+    /** 可选：连接舞台元素之间的关系连线（如红线举证、关系图谱）。 */
+    val edges: List<PluginMotionEdge> = emptyList(),
     val subtitle: String = "",
     /** 为 true 时禁用全部滑动与点击手势（如结算或等待对手回合）。 */
     val locked: Boolean = false,
@@ -480,6 +502,8 @@ object PluginDataLimits {
     /** 动效舞台行列数上限（GRID 模式的 rows / cols）。 */
     const val MAX_MOTION_BOARD_SIDE: Int = 12
     const val MAX_MOTION_ITEMS: Int = 144
+    const val MAX_MOTION_EDGES: Int = 64
+    const val MAX_MOTION_EDGE_LABEL_LENGTH: Int = 28
     const val MAX_MOTION_LABEL_LENGTH: Int = 24
     const val MAX_MOTION_SUB_LABEL_LENGTH: Int = 16
     const val MAX_MOTION_LEVEL: Int = 12

@@ -121,6 +121,7 @@ object PluginPageFields {
                     is PluginNode.MotionBoard -> addSource(node.sourceId)
                     is PluginNode.QrCode -> addSource(node.sourceId)
                     is PluginNode.BookReader -> addSource(node.sourceId)
+                    is PluginNode.WebStage -> node.sourceId?.let(::addSource)
                     is PluginNode.Section -> visit(node.children)
                     is PluginNode.Row -> visit(node.children)
                     is PluginNode.When -> visit(node.children)

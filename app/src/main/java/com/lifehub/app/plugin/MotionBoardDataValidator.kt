@@ -6,6 +6,7 @@ import com.lifehub.pluginapi.PluginBookPage
 import com.lifehub.pluginapi.PluginBookSticker
 import com.lifehub.pluginapi.PluginDataLimits
 import com.lifehub.pluginapi.PluginMotionBoardData
+import com.lifehub.pluginapi.PluginMotionEdge
 import com.lifehub.pluginapi.PluginMotionItem
 import com.lifehub.pluginapi.PluginMotionLayout
 import com.lifehub.pluginapi.PluginPathRules
@@ -61,10 +62,29 @@ internal fun validateMotionBoardData(data: PluginMotionBoardData?): PluginMotion
             params = sanitizeMotionParams(raw.params),
         )
     }
+    val seenEdgeIds = HashSet<String>()
+    val edges = ArrayList<PluginMotionEdge>()
+    for (rawEdge in data.edges) {
+        if (edges.size >= PluginDataLimits.MAX_MOTION_EDGES) break
+        val edgeId = rawEdge.id.trim()
+        val fromId = rawEdge.fromId.trim()
+        val toId = rawEdge.toId.trim()
+        if (edgeId.isEmpty() || !seenEdgeIds.add(edgeId)) continue
+        if (fromId.isEmpty() || toId.isEmpty() || fromId == toId) continue
+        if (fromId !in seenIds || toId !in seenIds) continue
+        edges += rawEdge.copy(
+            id = edgeId,
+            fromId = fromId,
+            toId = toId,
+            label = rawEdge.label.trim().take(PluginDataLimits.MAX_MOTION_EDGE_LABEL_LENGTH),
+            strokeWidthDp = rawEdge.strokeWidthDp.takeIf { it.isFinite() }?.coerceIn(1f, 6f) ?: 2.5f,
+        )
+    }
     return data.copy(
         rows = rows,
         cols = cols,
         items = items,
+        edges = edges,
         subtitle = data.subtitle.take(PluginDataLimits.MAX_TEXT_LENGTH),
         revision = data.revision.coerceAtLeast(0),
         defaultDurationMs = duration,
