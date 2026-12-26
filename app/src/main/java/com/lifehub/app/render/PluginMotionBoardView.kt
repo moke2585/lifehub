@@ -3,6 +3,7 @@ package com.lifehub.app.render
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntOffsetAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -76,6 +77,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import java.util.Locale
 import com.lifehub.app.R
 import com.lifehub.app.plugin.art.LocalPluginArtRepository
 import com.lifehub.app.ui.theme.LifeHubSpacing
@@ -113,6 +116,12 @@ internal data class MotionBoardRect(
     val y: Float,
     val width: Float,
     val height: Float,
+)
+
+private data class ActiveMotionDrag(
+    val anchorItem: PluginMotionItem,
+    val anchorRect: MotionBoardRect,
+    val draggedIds: Set<String>,
 )
 
 internal enum class MotionSwipeDirection { UP, DOWN, LEFT, RIGHT }
@@ -516,6 +525,143 @@ private fun MotionBoardStage(
             }
         }
 
+        val sorted = remember(board.items) {
+            board.items.sortedWith(
+                compareBy<PluginMotionItem> { it.zIndex }.thenBy { it.id },
+            )
+        }
+        val itemRects = remember(sorted, node.layout, rows, cols, boardWidthPx, boardHeightPx, gapPx) {
+            buildMap<String, MotionBoardRect>(sorted.size) {
+                sorted.forEach { item ->
+                    val rawRect = motionBoardItemRect(
+                        layout = node.layout,
+                        rows = rows,
+                        cols = cols,
+                        item = item,
+                        boardWidthPx = boardWidthPx,
+                        boardHeightPx = boardHeightPx,
+                        gapPx = gapPx,
+                    ) ?: return@forEach
+                    put(
+                        item.id,
+                        if (item.shape == PluginMotionShape.CIRCLE) {
+                            motionBoardCenteredSquare(rawRect)
+                        } else {
+                            rawRect
+                        },
+                    )
+                }
+            }
+        }
+        var activeDrag by remember(node.sourceId) { mutableStateOf<ActiveMotionDrag?>(null) }
+        var dragDelta by remember(node.sourceId) { mutableStateOf(Offset.Zero) }
+        val currentSorted by rememberUpdatedState(sorted)
+        val currentItemRects by rememberUpdatedState(itemRects)
+        val currentDropAction by rememberUpdatedState(node.dropAction)
+        val currentItemAction by rememberUpdatedState(node.itemAction)
+        val dragEnabled = node.dropAction != null && !board.locked
+
+        val dragModifier = Modifier.pointerInput(
+            node.sourceId,
+            dragEnabled,
+            rows,
+            cols,
+            boardWidthPx,
+            boardHeightPx,
+        ) {
+            if (!dragEnabled || boardWidthPx <= 0f || boardHeightPx <= 0f) return@pointerInput
+            val touchSlop = viewConfiguration.touchSlop
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val itemsNow = currentSorted
+                val rectsNow = currentItemRects
+                val hitItem = itemsNow.asReversed().firstOrNull { item ->
+                    val rect = rectsNow[item.id] ?: return@firstOrNull false
+                    down.position.x >= rect.x && down.position.x <= rect.x + rect.width &&
+                        down.position.y >= rect.y && down.position.y <= rect.y + rect.height
+                } ?: return@awaitEachGesture
+                if (!hitItem.interactive || !hitItem.draggable) return@awaitEachGesture
+                val hitRect = rectsNow[hitItem.id] ?: return@awaitEachGesture
+                val groupId = hitItem.dragGroupId
+                val draggedIds = if (!groupId.isNullOrBlank()) {
+                    itemsNow
+                        .filter { it.dragGroupId == groupId && it.zIndex >= hitItem.zIndex }
+                        .map { it.id }
+                        .toSet()
+                } else {
+                    setOf(hitItem.id)
+                }
+
+                var dragging = false
+                var latestDelta = Offset.Zero
+                var cancelled = false
+                val pointerId = down.id
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                        if (!change.pressed) {
+                            if (dragging) change.consume()
+                            break
+                        }
+                        if (change.isConsumed) {
+                            cancelled = true
+                            break
+                        }
+                        val delta = change.position - down.position
+                        if (!dragging && hypot(delta.x.toDouble(), delta.y.toDouble()) > touchSlop) {
+                            dragging = true
+                            activeDrag = ActiveMotionDrag(hitItem, hitRect, draggedIds)
+                        }
+                        if (dragging) {
+                            change.consume()
+                            latestDelta = delta
+                            dragDelta = delta
+                        }
+                    }
+                } finally {
+                    if (dragging) {
+                        activeDrag = null
+                        dragDelta = Offset.Zero
+                    }
+                }
+
+                if (dragging) {
+                    val dropAction = currentDropAction ?: return@awaitEachGesture
+                    val dropCenterX = (hitRect.x + hitRect.width / 2f + latestDelta.x)
+                        .coerceIn(0f, boardWidthPx)
+                    val dropCenterY = (hitRect.y + hitRect.height / 2f + latestDelta.y)
+                        .coerceIn(0f, boardHeightPx)
+                    val dropX = (dropCenterX / boardWidthPx).coerceIn(0f, 1f)
+                    val dropY = (dropCenterY / boardHeightPx).coerceIn(0f, 1f)
+                    val targetCol = (dropX * cols).toInt().coerceIn(0, (cols - 1).coerceAtLeast(0))
+                    val targetRow = (dropY * rows).toInt().coerceIn(0, (rows - 1).coerceAtLeast(0))
+                    currentTrigger(
+                        dropAction,
+                        hitItem.params + mapOf(
+                            "itemId" to hitItem.id,
+                            "row" to hitItem.row.toString(),
+                            "col" to hitItem.col.toString(),
+                            "targetRow" to targetRow.toString(),
+                            "targetCol" to targetCol.toString(),
+                            "dropX" to String.format(Locale.US, "%.4f", dropX),
+                            "dropY" to String.format(Locale.US, "%.4f", dropY),
+                        ),
+                    )
+                } else if (!cancelled) {
+                    val itemAction = currentItemAction ?: return@awaitEachGesture
+                    currentTrigger(
+                        itemAction,
+                        hitItem.params + mapOf(
+                            "itemId" to hitItem.id,
+                            "row" to hitItem.row.toString(),
+                            "col" to hitItem.col.toString(),
+                        ),
+                    )
+                }
+            }
+        }
+
         val cellModifier = Modifier.pointerInput(
             node.sourceId,
             board.locked,
@@ -580,6 +726,7 @@ private fun MotionBoardStage(
                 }
             }
             .then(swipeModifier)
+            .then(dragModifier)
             .then(cellModifier)
 
         val artRepository = LocalPluginArtRepository.current
@@ -616,29 +763,13 @@ private fun MotionBoardStage(
                     gapPx = gapPx,
                 )
             }
-            val sorted = remember(board.items) {
-                board.items.sortedWith(
-                    compareBy<PluginMotionItem> { it.zIndex }.thenBy { it.id },
-                )
-            }
             sorted.forEach { item ->
-                val rawRect = motionBoardItemRect(
-                    layout = node.layout,
-                    rows = rows,
-                    cols = cols,
-                    item = item,
-                    boardWidthPx = boardWidthPx,
-                    boardHeightPx = boardHeightPx,
-                    gapPx = gapPx,
-                ) ?: return@forEach
-                val rect = if (item.shape == PluginMotionShape.CIRCLE) {
-                    motionBoardCenteredSquare(rawRect)
-                } else {
-                    rawRect
-                }
+                val rect = itemRects[item.id] ?: return@forEach
                 val motion = item.motion ?: board.defaultMotion
                 val action = node.itemAction
-                val canClick = action != null && item.interactive && !board.locked
+                val isItemDraggable = dragEnabled && item.interactive && item.draggable
+                val canClick = action != null && item.interactive && !board.locked && !isItemDraggable
+                val isDraggingItem = activeDrag?.draggedIds?.contains(item.id) == true
                 key(item.id, motion) {
                     MotionBoardItemView(
                         item = item,
@@ -661,6 +792,8 @@ private fun MotionBoardStage(
                         } else {
                             null
                         },
+                        isDragging = isDraggingItem,
+                        dragOffset = if (isDraggingItem) dragDelta else Offset.Zero,
                         pluginId = identity?.pluginId.orEmpty(),
                         pluginVersion = identity?.pluginVersion.orEmpty(),
                         reduceMotion = reduceMotion,
@@ -719,6 +852,8 @@ private fun MotionBoardItemView(
     revision: Int,
     clickable: Boolean,
     onClick: (() -> Unit)?,
+    isDragging: Boolean,
+    dragOffset: Offset,
     pluginId: String,
     pluginVersion: String,
     reduceMotion: Boolean,
@@ -729,6 +864,19 @@ private fun MotionBoardItemView(
         PluginDataLimits.MAX_MOTION_DURATION_MS,
     )
     val targetOffset = IntOffset(rect.x.roundToInt(), rect.y.roundToInt())
+    val effectiveTargetOffset = if (isDragging) {
+        IntOffset(
+            (targetOffset.x + dragOffset.x).roundToInt(),
+            (targetOffset.y + dragOffset.y).roundToInt(),
+        )
+    } else {
+        targetOffset
+    }
+    val dragScale by animateFloatAsState(
+        targetValue = if (isDragging && !reduceMotion) 1.04f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "motionDragScale",
+    )
     val widthDp = with(density) { rect.width.toDp() }
     val heightDp = with(density) { rect.height.toDp() }
     val minSideDp = with(density) { min(rect.width, rect.height).toDp() }
@@ -776,15 +924,15 @@ private fun MotionBoardItemView(
         }
     }
 
-    var offset = targetOffset
+    var offset = effectiveTargetOffset
     var extraScale = 1f
     var alpha = 1f
 
     when (motion) {
         PluginMotionStyle.SLIDE -> {
             val animated by animateIntOffsetAsState(
-                targetValue = targetOffset,
-                animationSpec = if (reduceMotion) {
+                targetValue = effectiveTargetOffset,
+                animationSpec = if (isDragging || reduceMotion) {
                     snap()
                 } else {
                     tween(durationMillis = duration, easing = FastOutSlowInEasing)
@@ -796,8 +944,8 @@ private fun MotionBoardItemView(
 
         PluginMotionStyle.SPRING -> {
             val animated by animateIntOffsetAsState(
-                targetValue = targetOffset,
-                animationSpec = if (reduceMotion) {
+                targetValue = effectiveTargetOffset,
+                animationSpec = if (isDragging || reduceMotion) {
                     snap()
                 } else {
                     spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
@@ -872,10 +1020,11 @@ private fun MotionBoardItemView(
         widthDp = widthDp,
         heightDp = heightDp,
         offset = offset,
-        scale = spawnScale.value * pulseScale.value * extraScale,
+        scale = spawnScale.value * pulseScale.value * extraScale * dragScale,
         alpha = alpha,
         clickable = clickable,
         onClick = onClick,
+        isDragging = isDragging,
         pluginId = pluginId,
         pluginVersion = pluginVersion,
         minSideDp = minSideDp,
@@ -892,33 +1041,11 @@ private fun MotionBoardItemFace(
     alpha: Float,
     clickable: Boolean,
     onClick: (() -> Unit)?,
+    isDragging: Boolean,
     pluginId: String,
     pluginVersion: String,
     minSideDp: Dp,
 ) {
-    val shape = when (item.shape) {
-        PluginMotionShape.ROUNDED_RECT -> RoundedCornerShape(12.dp)
-        PluginMotionShape.CIRCLE -> CircleShape
-        PluginMotionShape.PILL -> RoundedCornerShape(percent = 50)
-        PluginMotionShape.CARD -> RoundedCornerShape(14.dp)
-    }
-    val roles = motionToneRoles(item.tone)
-    val level = item.level.coerceIn(0, PluginDataLimits.MAX_MOTION_LEVEL)
-    val levelRatio = level / PluginDataLimits.MAX_MOTION_LEVEL.toFloat()
-    val (container, contentColor) = motionBoardItemColors(
-        container = roles.container,
-        content = roles.content,
-        accent = roles.accent,
-        level = level,
-    )
-    val borderColor = lerp(roles.border, roles.accent, 0.25f + 0.65f * levelRatio)
-    val isCard = item.shape == PluginMotionShape.CARD
-    val border = when {
-        level >= 10 -> BorderStroke(2.dp, borderColor)
-        isCard || level > 0 -> BorderStroke(1.dp, borderColor)
-        else -> null
-    }
-
     val artRepository = LocalPluginArtRepository.current
     val artAsset = item.artAsset
     val bitmap by produceState<ImageBitmap?>(
@@ -933,6 +1060,29 @@ private fun MotionBoardItemFace(
             null
         }
     }
+    val isCard = item.shape == PluginMotionShape.CARD
+    val shape = when (item.shape) {
+        PluginMotionShape.ROUNDED_RECT -> RoundedCornerShape(12.dp)
+        PluginMotionShape.CIRCLE -> CircleShape
+        PluginMotionShape.PILL -> RoundedCornerShape(percent = 50)
+        PluginMotionShape.CARD -> RoundedCornerShape(if (bitmap != null) 8.dp else 14.dp)
+    }
+    val roles = motionToneRoles(item.tone)
+    val level = item.level.coerceIn(0, PluginDataLimits.MAX_MOTION_LEVEL)
+    val levelRatio = level / PluginDataLimits.MAX_MOTION_LEVEL.toFloat()
+    val (container, contentColor) = motionBoardItemColors(
+        container = roles.container,
+        content = roles.content,
+        accent = roles.accent,
+        level = level,
+    )
+    val borderColor = lerp(roles.border, roles.accent, 0.25f + 0.65f * levelRatio)
+    val border = when {
+        level >= 10 -> BorderStroke(2.dp, borderColor)
+        bitmap != null -> null
+        isCard || level > 0 -> BorderStroke(1.dp, borderColor)
+        else -> null
+    }
     val description = item.label.ifBlank { item.subLabel }
         .ifBlank { item.leadingText }
         .ifBlank { item.id }
@@ -945,18 +1095,24 @@ private fun MotionBoardItemFace(
 
     Surface(
         modifier = Modifier
+            .zIndex(if (isDragging) 1000f + item.zIndex else item.zIndex.toFloat())
             .offset { offset }
             .size(widthDp, heightDp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
+                rotationZ = item.rotation
                 this.alpha = alpha
             },
         shape = shape,
         color = resolvedSurfaceColor,
         contentColor = contentColor,
         border = border,
-        shadowElevation = if (isCard) 2.dp else 0.dp,
+        shadowElevation = when {
+            isDragging -> 10.dp
+            isCard && bitmap == null -> 2.dp
+            else -> 0.dp
+        },
     ) {
         Box(
             modifier = Modifier
@@ -977,7 +1133,7 @@ private fun MotionBoardItemFace(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(2.dp),
+                        .padding(if (isCard) 0.dp else 2.dp),
                 )
             } else {
                 MotionBoardItemFallback(item = item, minSideDp = minSideDp)

@@ -496,9 +496,16 @@ class PluginPackageValidator(
                     node.swipeRightAction?.let { collectAction(it, hostActions) }
                     node.itemAction?.let { collectAction(it, hostActions) }
                     node.cellAction?.let { collectAction(it, hostActions) }
+                    node.dropAction?.let { collectAction(it, hostActions) }
                 }
 
                 is PluginNode.QrCode -> dataSources += node.sourceId
+
+                is PluginNode.BookReader -> {
+                    dataSources += node.sourceId
+                    node.flipAction?.let { collectAction(it, hostActions) }
+                    node.emptyAction?.let { collectAction(it, hostActions) }
+                }
 
                 is PluginNode.ActionButton -> dataSources += node.sourceId
 

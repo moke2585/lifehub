@@ -38,6 +38,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -101,6 +103,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -119,6 +122,8 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import com.lifehub.app.plugin.art.LocalPluginArtRepository
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PathFillType
@@ -513,32 +518,59 @@ fun PluginPageRenderer(
     } else {
         -1
     }
-    if (splitIndex > 0) {
-        Row(
-            modifier = modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.xl),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Column(
-                modifier = Modifier.weight(0.38f),
-                verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.md),
+    val pageBgBitmap = rememberPluginAssetBitmap(document.backgroundAsset, isBoard = true)
+    val contentBlock: @Composable () -> Unit = {
+        if (splitIndex > 0) {
+            Row(
+                modifier = if (pageBgBitmap == null) modifier.fillMaxWidth() else Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.xl),
+                verticalAlignment = Alignment.Top,
             ) {
-                visibleNodes.take(splitIndex).forEach { renderNode(it) }
+                Column(
+                    modifier = Modifier.weight(0.38f),
+                    verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.md),
+                ) {
+                    visibleNodes.take(splitIndex).forEach { renderNode(it) }
+                }
+                Column(
+                    modifier = Modifier.weight(0.62f),
+                    verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.lg),
+                ) {
+                    visibleNodes.drop(splitIndex).forEach { renderNode(it) }
+                }
             }
+        } else {
             Column(
-                modifier = Modifier.weight(0.62f),
+                modifier = if (pageBgBitmap == null) modifier.fillMaxWidth() else Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.lg),
             ) {
-                visibleNodes.drop(splitIndex).forEach { renderNode(it) }
+                visibleNodes.forEach { renderNode(it) }
+            }
+        }
+    }
+    if (pageBgBitmap != null) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp)),
+        ) {
+            Image(
+                bitmap = pageBgBitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.24f)),
+            )
+            Box(modifier = Modifier.padding(LifeHubSpacing.md)) {
+                contentBlock()
             }
         }
     } else {
-        Column(
-            modifier = modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.lg),
-        ) {
-            visibleNodes.forEach { renderNode(it) }
-        }
+        contentBlock()
     }
 
     pendingAction?.let { pending ->
@@ -666,22 +698,69 @@ private fun RenderNode(
             }
         }
 
-        is PluginNode.Section -> Column(
-            verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.md),
-        ) {
-            node.title?.let {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
+        is PluginNode.Section -> {
+            val sectionBg = rememberPluginAssetBitmap(node.backgroundAsset, isBoard = true)
+            if (sectionBg != null) {
+                val shape = RoundedCornerShape(18.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                            shape = shape,
+                        ),
                 ) {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.titleMedium,
+                    Image(
+                        bitmap = sectionBg,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize(),
                     )
-                    HelpBadge(help = node.help)
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.36f)),
+                    )
+                    Column(
+                        modifier = Modifier.padding(LifeHubSpacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.md),
+                    ) {
+                        node.title?.let {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
+                            ) {
+                                Text(
+                                    text = it,
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                HelpBadge(help = node.help)
+                            }
+                        }
+                        children(node.children)
+                    }
+                }
+            } else {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.md),
+                ) {
+                    node.title?.let {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
+                        ) {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            HelpBadge(help = node.help)
+                        }
+                    }
+                    children(node.children)
                 }
             }
-            children(node.children)
         }
 
         is PluginNode.ListBlock -> PluginListView(node.items)
@@ -849,6 +928,13 @@ private fun RenderNode(
         is PluginNode.QrCode -> PluginQrCodeView(
             node = node,
             data = pageData[node.sourceId],
+        )
+
+        is PluginNode.BookReader -> PluginBookReaderView(
+            node = node,
+            data = pageData[node.sourceId],
+            onTrigger = onRowTrigger,
+            onRegionTrigger = onRegionTrigger,
         )
 
         is PluginNode.ActionButton -> PluginActionButtonView(
@@ -4237,7 +4323,32 @@ private fun RecordRowContent(
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (item.leadingText.isNotBlank()) {
+        val leadingArt = rememberPluginAssetBitmap(item.leadingArtAsset, isBoard = false)
+        if (leadingArt != null) {
+            Box(
+                modifier = Modifier
+                    .size(if (item.roomy) 54.dp else 44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .then(
+                        if (leadingAction != null) {
+                            Modifier.clickable(onClickLabel = leadingAction.label) {
+                                onTrigger(leadingAction.action)
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    bitmap = leadingArt,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Spacer(Modifier.width(LifeHubSpacing.md))
+        } else if (item.leadingText.isNotBlank()) {
             // 分类色块跟着金额语义走：支出偏红、收入偏绿，一眼能分出收支方向。
             val badgeContainer = when {
                 dimmed -> MaterialTheme.colorScheme.surfaceVariant
@@ -4635,6 +4746,8 @@ private fun PluginCardItem(
 ) {
     val clickAction = item.clickAction ?: item.actions.firstOrNull { it.action is PluginAction.Navigate }?.action
     val interactionSource = remember { MutableInteractionSource() }
+    val coverBitmap = rememberPluginAssetBitmap(item.coverAsset, isBoard = true)
+    val leadingBitmap = rememberPluginAssetBitmap(item.leadingArtAsset, isBoard = false)
     PluginCard(
         modifier = if (clickAction != null) {
             Modifier
@@ -4651,97 +4764,155 @@ private fun PluginCardItem(
         BoxWithConstraints {
             // 多列网格里的窄卡片放不下「图标 + 标题 + 徽标」，徽标改独占一行，并放宽标题与副标题行数。
             val compact = maxWidth < PluginCardCompactWidth
-            Column(
-                modifier = Modifier.padding(LifeHubSpacing.lg),
-                verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (item.leadingText.isNotBlank()) {
-                        Text(
-                            text = item.leadingText,
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                        Spacer(Modifier.width(LifeHubSpacing.sm))
-                    }
-                    Text(
-                        text = item.title,
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = if (compact) {
-                            item.titleMaxLines.coerceAtLeast(2)
-                        } else {
-                            item.titleMaxLines
-                        },
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (!compact && item.badge.isNotBlank()) {
-                        PluginCardBadge(item.badge)
-                    }
-                }
-                if (compact && item.badge.isNotBlank()) {
-                    PluginCardBadge(item.badge)
-                }
-                if (item.subtitle.isNotBlank()) {
-                    Text(
-                        text = item.subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = if (compact) {
-                            item.subtitleMaxLines.coerceAtLeast(2)
-                        } else {
-                            item.subtitleMaxLines
-                        },
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (item.footer.isNotBlank()) {
-                    Text(
-                        text = item.footer,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                item.progress?.let { progress ->
-                    val progressText = item.progressLabel.ifBlank {
-                        "已用 ${(progress * 100).roundToInt()}%"
-                    }
-                    LifeHubProgressBar(
-                        progress = { progress.coerceIn(0f, 1f) },
+            Column {
+                if (coverBitmap != null) {
+                    // 立体封面展示（带书脊压痕阴影与右侧微弱纸页厚度边，适合书架精装本与视觉画册）
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .semantics {
-                                contentDescription = "${item.title} $progressText"
-                            },
-                        height = 6.dp,
-                    )
-                    if (item.progressLabel.isNotBlank()) {
+                            .aspectRatio(1.18f)
+                            .background(Color(0xFFEDE4D4)),
+                    ) {
+                        // 右侧纸页厚度边
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .fillMaxHeight()
+                                .width(6.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(Color(0xFFE7DAC6), Color(0xFFF9F4EA), Color(0xFFD5C4AC)),
+                                    ),
+                                ),
+                        )
+                        Image(
+                            bitmap = coverBitmap,
+                            contentDescription = item.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(end = 5.dp),
+                        )
+                        // 左侧书脊装订压痕阴影
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .width(18.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colorStops = arrayOf(
+                                            0f to Color(0x552B1B12),
+                                            0.45f to Color(0x18FFFFFF),
+                                            0.7f to Color(0x362B1B12),
+                                            1f to Color.Transparent,
+                                        ),
+                                    ),
+                                ),
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier.padding(LifeHubSpacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (leadingBitmap != null) {
+                            Image(
+                                bitmap = leadingBitmap,
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(8.dp)),
+                            )
+                            Spacer(Modifier.width(LifeHubSpacing.sm))
+                        } else if (item.leadingText.isNotBlank()) {
+                            Text(
+                                text = item.leadingText,
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                            Spacer(Modifier.width(LifeHubSpacing.sm))
+                        }
                         Text(
-                            text = item.progressLabel,
+                            text = item.title,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = if (compact) {
+                                item.titleMaxLines.coerceAtLeast(2)
+                            } else {
+                                item.titleMaxLines
+                            },
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (!compact && item.badge.isNotBlank()) {
+                            PluginCardBadge(item.badge)
+                        }
+                    }
+                    if (compact && item.badge.isNotBlank()) {
+                        PluginCardBadge(item.badge)
+                    }
+                    if (item.subtitle.isNotBlank()) {
+                        Text(
+                            text = item.subtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = if (compact) {
+                                item.subtitleMaxLines.coerceAtLeast(2)
+                            } else {
+                                item.subtitleMaxLines
+                            },
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (item.footer.isNotBlank()) {
+                        Text(
+                            text = item.footer,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                }
-                if (item.trailing.isNotBlank()) {
-                    Text(
-                        text = item.trailing,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = item.tone.metricColor(),
-                    )
-                }
-                if (item.actions.isNotEmpty()) {
-                    // 窄卡片里按钮换行排布，避免标签被挤成一字一行的竖排文字。
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm),
-                        verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
-                    ) {
-                        item.actions.take(PluginDataLimits.MAX_ACTIONS_PER_ITEM).forEach { action ->
-                            TextButton(onClick = { onTrigger(action.action) }) {
-                                Text(
-                                    text = action.label,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                    item.progress?.let { progress ->
+                        val progressText = item.progressLabel.ifBlank {
+                            "已用 ${(progress * 100).roundToInt()}%"
+                        }
+                        LifeHubProgressBar(
+                            progress = { progress.coerceIn(0f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics {
+                                    contentDescription = "${item.title} $progressText"
+                                },
+                            height = 6.dp,
+                        )
+                        if (item.progressLabel.isNotBlank()) {
+                            Text(
+                                text = item.progressLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (item.trailing.isNotBlank()) {
+                        Text(
+                            text = item.trailing,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = item.tone.metricColor(),
+                        )
+                    }
+                    if (item.actions.isNotEmpty()) {
+                        // 窄卡片里按钮换行排布，避免标签被挤成一字一行的竖排文字。
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
+                        ) {
+                            item.actions.take(PluginDataLimits.MAX_ACTIONS_PER_ITEM).forEach { action ->
+                                TextButton(onClick = { onTrigger(action.action) }) {
+                                    Text(
+                                        text = action.label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -4749,6 +4920,36 @@ private fun PluginCardItem(
             }
         }
     }
+}
+
+/** 通用插件美术图加载助手：按用途选择 ICON/BOARD 解码上限，缺失或非法时静默返回 null。 */
+@Composable
+internal fun rememberPluginAssetBitmap(
+    assetPath: String?,
+    isBoard: Boolean,
+): ImageBitmap? {
+    val artRepository = LocalPluginArtRepository.current
+    val identity = LocalPluginRenderIdentity.current
+    val pluginId = identity?.pluginId.orEmpty()
+    val pluginVersion = identity?.pluginVersion.orEmpty()
+    val bitmap by produceState<ImageBitmap?>(
+        initialValue = null,
+        pluginId,
+        pluginVersion,
+        assetPath,
+        isBoard,
+    ) {
+        value = if (artRepository != null && pluginId.isNotBlank() && !assetPath.isNullOrBlank()) {
+            if (isBoard) {
+                artRepository.loadMotionBackground(pluginId, pluginVersion, assetPath)
+            } else {
+                artRepository.loadMotionAsset(pluginId, pluginVersion, assetPath)
+            }
+        } else {
+            null
+        }
+    }
+    return bitmap
 }
 
 /** 卡片状态徽标：宽卡片贴在标题右侧，窄卡片独占一行。 */
@@ -4995,16 +5196,77 @@ private fun PluginTabsField(
     onSelect: (String) -> Unit,
 ) {
     val current = selected.ifBlank { node.defaultValue ?: node.options.firstOrNull()?.value.orEmpty() }
-    ScrollableTabRow(
-        selectedTabIndex = node.options.indexOfFirst { it.value == current }.coerceAtLeast(0),
-        edgePadding = 0.dp,
+    val equalWidth = node.options.size <= 4
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+        border = BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+        ),
     ) {
-        node.options.forEach { option ->
-            Tab(
-                selected = option.value == current,
-                onClick = { onSelect(option.value) },
-                text = { Text(option.label) },
-            )
+        val rowModifier = if (equalWidth) {
+            Modifier
+                .fillMaxWidth()
+                .padding(4.dp)
+                .selectableGroup()
+        } else {
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(4.dp)
+                .selectableGroup()
+        }
+        Row(
+            modifier = rowModifier,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            node.options.forEach { option ->
+                val isSelected = option.value == current
+                val itemModifier = if (equalWidth) {
+                    Modifier.weight(1f)
+                } else {
+                    Modifier
+                }
+                Surface(
+                    modifier = itemModifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .selectable(
+                            selected = isSelected,
+                            role = Role.Tab,
+                            onClick = { onSelect(option.value) },
+                        ),
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        Color.Transparent
+                    },
+                    contentColor = if (isSelected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    shadowElevation = if (isSelected) 1.dp else 0.dp,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 40.dp)
+                            .padding(horizontal = LifeHubSpacing.md, vertical = LifeHubSpacing.sm),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = option.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
     }
 }

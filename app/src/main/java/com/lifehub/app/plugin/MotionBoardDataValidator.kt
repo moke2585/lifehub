@@ -1,6 +1,9 @@
 package com.lifehub.app.plugin
 
 import com.lifehub.pluginapi.PluginArtLimits
+import com.lifehub.pluginapi.PluginBookData
+import com.lifehub.pluginapi.PluginBookPage
+import com.lifehub.pluginapi.PluginBookSticker
 import com.lifehub.pluginapi.PluginDataLimits
 import com.lifehub.pluginapi.PluginMotionBoardData
 import com.lifehub.pluginapi.PluginMotionItem
@@ -54,6 +57,7 @@ internal fun validateMotionBoardData(data: PluginMotionBoardData?): PluginMotion
             leadingText = raw.leadingText.take(PluginDataLimits.MAX_MOTION_LABEL_LENGTH),
             artAsset = raw.artAsset?.takeIf(::isSafeMotionAssetPath),
             level = raw.level.coerceIn(0, PluginDataLimits.MAX_MOTION_LEVEL),
+            rotation = raw.rotation.takeIf { it.isFinite() }?.coerceIn(-180f, 180f) ?: 0f,
             params = sanitizeMotionParams(raw.params),
         )
     }
@@ -83,4 +87,61 @@ private fun sanitizeMotionParams(params: Map<String, String>): Map<String, Strin
         sanitized[key] = value.take(PluginDataLimits.MAX_TEXT_LENGTH)
     }
     return sanitized
+}
+
+/**
+ * bookReader 运行时数据校验与安全降级：不合法的图片路径静默回退，超限页数或贴纸截断。
+ */
+internal fun validateBookData(data: PluginBookData?): PluginBookData? {
+    if (data == null) return null
+    val pages = data.pages
+        .take(PluginDataLimits.MAX_BOOK_PAGES)
+        .mapNotNull { page ->
+            val id = page.id.trim()
+            if (id.isEmpty()) return@mapNotNull null
+            val seenStickers = HashSet<String>()
+            val stickers = page.stickers
+                .take(PluginDataLimits.MAX_BOOK_STICKERS_PER_PAGE)
+                .mapNotNull { sticker ->
+                    val sid = sticker.id.trim()
+                    if (sid.isEmpty() || !seenStickers.add(sid)) return@mapNotNull null
+                    if (!isSafeMotionAssetPath(sticker.artAsset)) return@mapNotNull null
+                    val x = sticker.x.takeIf { it.isFinite() }?.coerceIn(0.02f, 0.98f) ?: 0.5f
+                    val y = sticker.y.takeIf { it.isFinite() }?.coerceIn(0.02f, 0.98f) ?: 0.5f
+                    val w = sticker.widthFraction.takeIf { it.isFinite() }?.coerceIn(0.06f, 0.6f) ?: 0.18f
+                    val rot = sticker.rotation.takeIf { it.isFinite() }?.coerceIn(-180f, 180f) ?: 0f
+                    PluginBookSticker(
+                        id = sid,
+                        artAsset = sticker.artAsset,
+                        x = x,
+                        y = y,
+                        widthFraction = w,
+                        rotation = rot,
+                    )
+                }
+            PluginBookPage(
+                id = id,
+                paperAsset = page.paperAsset?.takeIf(::isSafeMotionAssetPath),
+                headerArtAsset = page.headerArtAsset?.takeIf(::isSafeMotionAssetPath),
+                dateStamp = page.dateStamp.take(80),
+                badge = page.badge.take(40),
+                title = page.title.take(120),
+                subtitle = page.subtitle.take(200),
+                body = page.body.take(PluginDataLimits.MAX_BOOK_BODY_LENGTH),
+                footer = page.footer.take(120),
+                tags = page.tags.take(10).map { it.take(32) },
+                stickers = stickers,
+                actions = page.actions.take(PluginDataLimits.MAX_ACTIONS_PER_ITEM),
+            )
+        }
+    val maxPageIndex = pages.size
+    return data.copy(
+        title = data.title.take(80),
+        subtitle = data.subtitle.take(160),
+        deskAsset = data.deskAsset?.takeIf(::isSafeMotionAssetPath),
+        coverAsset = data.coverAsset?.takeIf(::isSafeMotionAssetPath),
+        coverBadge = data.coverBadge.take(40),
+        initialPageIndex = data.initialPageIndex.coerceIn(0, maxPageIndex),
+        pages = pages,
+    )
 }

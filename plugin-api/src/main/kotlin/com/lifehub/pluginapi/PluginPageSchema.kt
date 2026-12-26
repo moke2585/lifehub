@@ -16,6 +16,8 @@ data class PluginPageDocument(
     val nodes: List<PluginNode> = emptyList(),
     /** 顶栏右侧的图标动作，最多 5 个（其中 icon=add 渲染为右下角浮动按钮），按声明顺序排列。 */
     val topBarActions: List<PluginTopBarAction> = emptyList(),
+    /** 可选：相对插件资产根目录的页面背景底纹 PNG/WebP 路径（如木质桌面、信纸纹理）。 */
+    val backgroundAsset: String? = null,
 )
 
 @Serializable
@@ -32,9 +34,10 @@ object PluginTopBarIcons {
     const val NOTES = "notes"
     const val SEARCH = "search"
     const val LOANS = "loans"
+    const val SAVINGS = "savings"
     const val SETTINGS = "settings"
 
-    val ALL: Set<String> = setOf(ADD, TRASH, CHART, NOTES, SEARCH, LOANS, SETTINGS)
+    val ALL: Set<String> = setOf(ADD, TRASH, CHART, NOTES, SEARCH, LOANS, SAVINGS, SETTINGS)
 }
 
 object PluginSelectorIcons {
@@ -78,6 +81,8 @@ sealed class PluginNode {
         val children: List<PluginNode> = emptyList(),
         /** 可选的功能说明：在标题旁显示一个浅色小问号，点击后以浮层展示，不占用页面正文。 */
         val help: String = "",
+        /** 可选：相对插件资产根目录的分区材质底纹 PNG/WebP 路径（如手账纸面纹理）。 */
+        val backgroundAsset: String? = null,
     ) : PluginNode()
 
     @Serializable
@@ -481,6 +486,8 @@ sealed class PluginNode {
         val itemAction: PluginAction? = null,
         /** GRID 模式下点选空格时触发；宿主附带 row、col。 */
         val cellAction: PluginAction? = null,
+        /** 拖放元素松手时触发；宿主附带 itemId、row、col、targetRow、targetCol、dropX、dropY（及元素 params）。 */
+        val dropAction: PluginAction? = null,
         val gapDp: Int = 8,
         val showEmptyCells: Boolean = true,
     ) : PluginNode()
@@ -498,6 +505,26 @@ sealed class PluginNode {
         val sourceId: String,
         /** 二维码边长（dp），校验范围 96..320。 */
         val sizeDp: Int = 180,
+    ) : PluginNode()
+
+    /**
+     * v2：数据源驱动的通用 3D 翻书阅读器。
+     *
+     * 保留四周桌面背景营造书本立体感，支持封面展示、纸张材质底纹、贴纸图层与真实 3D 翻页动效，
+     * 适用于手账本、游记画册、读书笔记、相册与卡片图鉴等任意翻阅类场景。
+     */
+    @Serializable
+    @SerialName("bookReader")
+    data class BookReader(
+        val sourceId: String,
+        /** 书页宽高比（默认 0.72f，接近 A5 精装本比例），校验范围 0.45..1.6。 */
+        val aspectRatio: Float = 0.72f,
+        /** 翻页后可选触发的动作；宿主附带 pageId 与 pageIndex。 */
+        val flipAction: PluginAction? = null,
+        val emptyTitle: String = "这本书还是空白的",
+        val emptyMessage: String = "",
+        val emptyActionLabel: String? = null,
+        val emptyAction: PluginAction? = null,
     ) : PluginNode()
 
     @Serializable
@@ -522,7 +549,7 @@ object PluginNodeTypes {
     /** 只有 schemaVersion 2 才允许的节点类型。 */
     val V2_ONLY: Set<String> = setOf(
         "when", "pane", "cardList", "switch", "slider", "divider",
-        "banner", "keyValue", "progress", "tabs", "motionBoard", "qrCode",
+        "banner", "keyValue", "progress", "tabs", "motionBoard", "qrCode", "bookReader",
     )
 
     val ALL: Set<String> = V1 + V2_ONLY

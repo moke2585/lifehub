@@ -229,7 +229,20 @@ class PluginDataDispatcher(
             require(action.label.length <= 80) { "主行动文案过长" }
         }
         validatePluginDataFieldValues(result.fieldValues)
-        return result.copy(motionBoard = validateMotionBoardData(result.motionBoard))
+        val sanitizedItems = result.items.map { item ->
+            val safeCover = item.coverAsset?.takeIf(::isSafeMotionAssetPath)
+            val safeLeading = item.leadingArtAsset?.takeIf(::isSafeMotionAssetPath)
+            if (safeCover == item.coverAsset && safeLeading == item.leadingArtAsset) {
+                item
+            } else {
+                item.copy(coverAsset = safeCover, leadingArtAsset = safeLeading)
+            }
+        }
+        return result.copy(
+            items = sanitizedItems,
+            motionBoard = validateMotionBoardData(result.motionBoard),
+            book = validateBookData(result.book),
+        )
     }
 
     companion object {

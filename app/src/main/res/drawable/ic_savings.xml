@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Material Symbols savings: 存钱罐图标 -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M19.83,7.5l-2.27,-2.27c0.07,-0.42 0.18,-0.81 0.32,-1.15C17.96,3.9 18,3.71 18,3.5C18,2.67 17.33,2 16.5,2c-1.64,0 -3.09,0.79 -4,2l-5,0C4.46,4 2,6.46 2,9.5S4.5,21 4.5,21H10v-2h2v2h5.5l1.68,-5.59L22,14.47V7.5H19.83zM20,13.03l-2.16,0.72L16.01,19H14v-2H8v2H6.01c-0.63,-2.12 -2.01,-7.2 -2.01,-9.5C4,7.57 5.57,6 7.5,6h6.16c0.56,-1.13 1.56,-1.92 2.75,-2.01c-0.19,0.68 -0.25,1.4 -0.17,2.14L19,8.89V9.5h1V13.03z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M13,9H8V7h5V9z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M16,10a1,1 0 1,0 0,2a1,1 0 1,0 0,-2z" />
+</vector>

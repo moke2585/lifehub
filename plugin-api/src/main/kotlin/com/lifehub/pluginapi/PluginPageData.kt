@@ -222,7 +222,13 @@ data class PluginMotionItem(
     /** 同位置或合并/触发变化时播放脉冲动画。 */
     val merged: Boolean = false,
     val interactive: Boolean = true,
-    /** 点选元素时附加给 itemAction 的额外参数。 */
+    /** 是否允许拖起元素并在舞台上跟手移动；需配合 MotionBoard.dropAction 使用。 */
+    val draggable: Boolean = false,
+    /** 可选拖拽编组 ID：拖起某元素时，同编组且 zIndex >= 该元素的子叠会整体跟手移动。 */
+    val dragGroupId: String? = null,
+    /** 可选旋转角度（度，-180..180），用于手贴贴纸、胶带或扇形卡牌的自然微倾感。 */
+    val rotation: Float = 0f,
+    /** 点选或拖放元素时附加给 itemAction / dropAction 的额外参数。 */
     val params: Map<String, String> = emptyMap(),
 )
 
@@ -256,6 +262,58 @@ data class PluginQrCodeData(
     val label: String = "",
     /** 二维码下方说明，例如“同一热点/局域网下扫码”。 */
     val hint: String = "",
+)
+
+/** bookReader 书页上的一枚装饰贴纸或印章。 */
+@Serializable
+data class PluginBookSticker(
+    val id: String,
+    val artAsset: String,
+    /** 归一化中心坐标（0..1）。 */
+    val x: Float = 0.5f,
+    val y: Float = 0.5f,
+    /** 相对书页宽度的比例（0.05..0.6）。 */
+    val widthFraction: Float = 0.18f,
+    /** 旋转角度（度，-180..180）。 */
+    val rotation: Float = 0f,
+)
+
+/** bookReader 的单页内容。 */
+@Serializable
+data class PluginBookPage(
+    val id: String,
+    /** 单页纸张纹理底图（PNG/WebP）；为空时使用暖米白默认纸面。 */
+    val paperAsset: String? = null,
+    /** 页面顶部角落的手绘贴纸/印章（如心情或天气贴纸）。 */
+    val headerArtAsset: String? = null,
+    /** 日期邮戳文案，例如 "2026.12.26 · 周六"。 */
+    val dateStamp: String = "",
+    /** 顶部轻量徽标（如天气/地点/模板名）。 */
+    val badge: String = "",
+    val title: String = "",
+    val subtitle: String = "",
+    val body: String = "",
+    val footer: String = "",
+    val tags: List<String> = emptyList(),
+    val stickers: List<PluginBookSticker> = emptyList(),
+    /** 当前页底部的上下文动作（如贴贴纸、编辑、收藏）。 */
+    val actions: List<PluginDataAction> = emptyList(),
+)
+
+/** bookReader 节点使用的整本书数据。 */
+@Serializable
+data class PluginBookData(
+    val title: String = "",
+    val subtitle: String = "",
+    /** 书本四周的桌面背景图（如木纹桌面），保留桌面边缘营造立体感。 */
+    val deskAsset: String? = null,
+    /** 书本第 0 页精装封面图。 */
+    val coverAsset: String? = null,
+    /** 封面腰封/徽标文案，例如 "共 12 页"。 */
+    val coverBadge: String = "",
+    /** 初始翻开页索引：0 为封面，1..N 为内页。 */
+    val initialPageIndex: Int = 0,
+    val pages: List<PluginBookPage> = emptyList(),
 )
 
 @Serializable
@@ -295,6 +353,10 @@ data class PluginDataItem(
     val progress: Float? = null,
     /** v2：进度条右侧的数值文案，例如“¥120 / ¥300”。 */
     val progressLabel: String = "",
+    /** 可选：卡片封面美术图（PNG/WebP），用于书架精装封面、明信片等视觉卡片。 */
+    val coverAsset: String? = null,
+    /** 可选：前置美术插画/贴纸（PNG/WebP），优先于 leadingText 展示。 */
+    val leadingArtAsset: String? = null,
 )
 
 @Serializable
@@ -348,6 +410,8 @@ data class PluginDataResult(
     val motionBoard: PluginMotionBoardData? = null,
     /** qrCode 节点使用的二维码数据；与 metrics 可共用同一数据源。 */
     val qrCode: PluginQrCodeData? = null,
+    /** bookReader 节点使用的翻书数据；与 metrics 可共用同一数据源。 */
+    val book: PluginBookData? = null,
     /** actionButton 节点使用的主行动；为 null 时宿主按 fallbackLabel 决定是否渲染。 */
     val primaryAction: PluginDataAction? = null,
     /**
@@ -421,4 +485,10 @@ object PluginDataLimits {
     const val MAX_MOTION_LEVEL: Int = 12
     const val MIN_MOTION_DURATION_MS: Int = 80
     const val MAX_MOTION_DURATION_MS: Int = 600
+
+    // ---- schema v2：bookReader ----
+
+    const val MAX_BOOK_PAGES: Int = 120
+    const val MAX_BOOK_STICKERS_PER_PAGE: Int = 24
+    const val MAX_BOOK_BODY_LENGTH: Int = 4000
 }

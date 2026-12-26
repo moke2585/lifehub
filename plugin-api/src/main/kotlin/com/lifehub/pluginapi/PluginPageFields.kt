@@ -120,6 +120,7 @@ object PluginPageFields {
                     is PluginNode.ActionButton -> addSource(node.sourceId)
                     is PluginNode.MotionBoard -> addSource(node.sourceId)
                     is PluginNode.QrCode -> addSource(node.sourceId)
+                    is PluginNode.BookReader -> addSource(node.sourceId)
                     is PluginNode.Section -> visit(node.children)
                     is PluginNode.Row -> visit(node.children)
                     is PluginNode.When -> visit(node.children)
@@ -262,6 +263,11 @@ fun PluginPageDocument.collectActionRefs(): Set<String> = buildSet {
                     add(node.swipeRightAction)
                     add(node.itemAction)
                     add(node.cellAction)
+                    add(node.dropAction)
+                }
+                is PluginNode.BookReader -> {
+                    add(node.flipAction)
+                    add(node.emptyAction)
                 }
                 is PluginNode.Section -> visit(node.children)
                 is PluginNode.Row -> visit(node.children)

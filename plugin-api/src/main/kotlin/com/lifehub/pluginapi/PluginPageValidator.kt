@@ -39,6 +39,14 @@ object PluginPageValidator {
             field = "页面标题",
             maxLength = PluginSchemaLimits.MAX_PAGE_TITLE_LENGTH,
         )
+        document.backgroundAsset?.let { asset ->
+            if (!PluginPathRules.isSafeAssetPath(asset) || !PluginArtLimits.hasAllowedExtension(asset)) {
+                issues += PluginIssue(
+                    PluginIssueCode.INVALID_SCHEMA,
+                    "页面背景资源路径不合法：$asset",
+                )
+            }
+        }
         if (document.nodes.isEmpty()) {
             issues += PluginIssue(PluginIssueCode.INVALID_SCHEMA, "页面至少需要一个节点")
         }
@@ -115,8 +123,8 @@ object PluginPageValidator {
         }
 
         fun validateTopBarActions(actions: List<PluginTopBarAction>) {
-            if (actions.size > 5) {
-                report(PluginIssueCode.INVALID_SCHEMA, "顶栏动作最多 5 个（含浮动按钮）")
+            if (actions.size > 6) {
+                report(PluginIssueCode.INVALID_SCHEMA, "顶栏动作最多 6 个（含浮动按钮）")
             }
             actions.forEach { action ->
                 if (action.icon !in PluginTopBarIcons.ALL) {
@@ -174,6 +182,16 @@ object PluginPageValidator {
                     is PluginNode.Section -> {
                         node.title?.let {
                             checkText(it, "分组标题", PluginSchemaLimits.MAX_PAGE_TITLE_LENGTH)
+                        }
+                        node.backgroundAsset?.let { asset ->
+                            if (!PluginPathRules.isSafeAssetPath(asset) ||
+                                !PluginArtLimits.hasAllowedExtension(asset)
+                            ) {
+                                report(
+                                    PluginIssueCode.INVALID_SCHEMA,
+                                    "分组背景资源路径不合法：$asset",
+                                )
+                            }
                         }
                         walk(node.children, depth + 1)
                     }
@@ -671,6 +689,7 @@ object PluginPageValidator {
                         node.swipeRightAction?.let { validateAction(it) }
                         node.itemAction?.let { validateAction(it) }
                         node.cellAction?.let { validateAction(it) }
+                        node.dropAction?.let { validateAction(it) }
                     }
 
                     is PluginNode.QrCode -> {
@@ -947,6 +966,38 @@ object PluginPageValidator {
                             }
                         }
                         node.action?.let { validateAction(it) }
+                    }
+
+                    is PluginNode.BookReader -> {
+                        requireV2("bookReader 节点")
+                        if (!dataSourcePattern.matches(node.sourceId)) {
+                            report(
+                                PluginIssueCode.INVALID_DATA_SOURCE,
+                                "翻书阅读器数据源 id 不合法：${node.sourceId}",
+                            )
+                        }
+                        if (!node.aspectRatio.isFinite() || node.aspectRatio !in 0.45f..1.6f) {
+                            report(
+                                PluginIssueCode.INVALID_SCHEMA,
+                                "翻书阅读器宽高比必须在 0.45..1.6 之间",
+                            )
+                        }
+                        if (node.emptyTitle.isBlank()) {
+                            report(PluginIssueCode.INVALID_SCHEMA, "翻书阅读器空态标题不能为空")
+                        }
+                        checkText(node.emptyTitle, "翻书阅读器空态标题", PluginSchemaLimits.MAX_TEXT_LENGTH)
+                        checkText(node.emptyMessage, "翻书阅读器空态说明", PluginSchemaLimits.MAX_TEXT_LENGTH)
+                        if ((node.emptyActionLabel == null) != (node.emptyAction == null)) {
+                            report(
+                                PluginIssueCode.INVALID_SCHEMA,
+                                "翻书阅读器空态按钮文案与动作必须同时提供",
+                            )
+                        }
+                        node.emptyActionLabel?.let {
+                            checkText(it, "翻书阅读器空态按钮文案", PluginSchemaLimits.MAX_BUTTON_LABEL_LENGTH)
+                        }
+                        node.emptyAction?.let { validateAction(it) }
+                        node.flipAction?.let { validateAction(it) }
                     }
                 }
             }

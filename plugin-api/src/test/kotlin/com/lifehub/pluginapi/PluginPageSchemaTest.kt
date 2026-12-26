@@ -69,6 +69,7 @@ class PluginPageSchemaTest {
         val actions = listOf(
             """{"icon":"search","contentDescription":"搜索","action":{"type":"navigate","pageId":"about"}}""",
             """{"icon":"chart","contentDescription":"统计","action":{"type":"navigate","pageId":"about"}}""",
+            """{"icon":"savings","contentDescription":"存钱罐","action":{"type":"navigate","pageId":"about"}}""",
             """{"icon":"loans","contentDescription":"特殊账单","action":{"type":"navigate","pageId":"about"}}""",
             """{"icon":"settings","contentDescription":"设置","action":{"type":"navigate","pageId":"about"}}""",
             """{"icon":"add","contentDescription":"新建","action":{"type":"navigate","pageId":"about"}}""",
@@ -79,9 +80,9 @@ class PluginPageSchemaTest {
     }
 
     @Test
-    fun rejectsMoreThanFiveTopBarActions() {
+    fun rejectsMoreThanSixTopBarActions() {
         val action = """{"icon":"search","contentDescription":"搜索","action":{"type":"navigate","pageId":"about"}}"""
-        val issues = validate(pageJson(topBarActions = "[${List(6) { action }.joinToString(",")}]"))
+        val issues = validate(pageJson(topBarActions = "[${List(7) { action }.joinToString(",")}]"))
 
         assertTrue(issues.any { it.code == PluginIssueCode.INVALID_SCHEMA })
     }
