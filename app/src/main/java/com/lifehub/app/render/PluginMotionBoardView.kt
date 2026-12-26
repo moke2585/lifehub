@@ -56,6 +56,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -88,6 +91,7 @@ import com.lifehub.pluginapi.PluginAction
 import com.lifehub.pluginapi.PluginDataLimits
 import com.lifehub.pluginapi.PluginDataResult
 import com.lifehub.pluginapi.PluginMotionBoardData
+import com.lifehub.pluginapi.PluginMotionEdge
 import com.lifehub.pluginapi.PluginMotionItem
 import com.lifehub.pluginapi.PluginMotionLayout
 import com.lifehub.pluginapi.PluginMotionShape
@@ -123,6 +127,19 @@ private data class ActiveMotionDrag(
     val anchorRect: MotionBoardRect,
     val draggedIds: Set<String>,
 )
+
+/**
+ * 拖放释放后的乐观落点保持：
+ * 松手后到插件 IPC 返回新 `board` 数据之间，保持被拖动物体停留在落点位置，
+ * 避免先回弹到原位置闪一帧再瞬移到目标位置；若落点被插件拒绝未刷新，超时后平滑回弹。
+ */
+private data class PendingMotionDrop(
+    val draggedIds: Set<String>,
+    val delta: Offset,
+    val boardRef: PluginMotionBoardData,
+)
+
+private const val MOTION_PENDING_DROP_TIMEOUT_MS = 450L
 
 internal enum class MotionSwipeDirection { UP, DOWN, LEFT, RIGHT }
 
@@ -335,9 +352,10 @@ internal fun PluginMotionBoardView(
     onRegionTrigger: (PluginAction, Map<String, String>) -> Unit,
 ) {
     val board = data?.motionBoard
+    val immersiveSurface = LocalImmersiveSurface.current
     PluginCard {
         Column(
-            modifier = Modifier.padding(LifeHubSpacing.lg),
+            modifier = Modifier.padding(if (immersiveSurface) 10.dp else LifeHubSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm),
         ) {
             if (board == null) {
@@ -555,6 +573,20 @@ private fun MotionBoardStage(
         }
         var activeDrag by remember(node.sourceId) { mutableStateOf<ActiveMotionDrag?>(null) }
         var dragDelta by remember(node.sourceId) { mutableStateOf(Offset.Zero) }
+        var pendingDrop by remember(node.sourceId) { mutableStateOf<PendingMotionDrop?>(null) }
+        val effectivePendingDrop = pendingDrop?.takeIf { it.boardRef === board }
+        LaunchedEffect(board) {
+            if (pendingDrop != null && pendingDrop?.boardRef !== board) {
+                pendingDrop = null
+            }
+        }
+        LaunchedEffect(pendingDrop) {
+            val current = pendingDrop ?: return@LaunchedEffect
+            delay(MOTION_PENDING_DROP_TIMEOUT_MS)
+            if (pendingDrop === current) {
+                pendingDrop = null
+            }
+        }
         val currentSorted by rememberUpdatedState(sorted)
         val currentItemRects by rememberUpdatedState(itemRects)
         val currentDropAction by rememberUpdatedState(node.dropAction)
@@ -611,6 +643,7 @@ private fun MotionBoardStage(
                         val delta = change.position - down.position
                         if (!dragging && hypot(delta.x.toDouble(), delta.y.toDouble()) > touchSlop) {
                             dragging = true
+                            pendingDrop = null
                             activeDrag = ActiveMotionDrag(hitItem, hitRect, draggedIds)
                         }
                         if (dragging) {
@@ -621,12 +654,21 @@ private fun MotionBoardStage(
                     }
                 } finally {
                     if (dragging) {
+                        if (!cancelled && currentDropAction != null) {
+                            pendingDrop = PendingMotionDrop(
+                                draggedIds = draggedIds,
+                                delta = latestDelta,
+                                boardRef = currentBoard,
+                            )
+                        } else {
+                            pendingDrop = null
+                        }
                         activeDrag = null
                         dragDelta = Offset.Zero
                     }
                 }
 
-                if (dragging) {
+                if (dragging && !cancelled) {
                     val dropAction = currentDropAction ?: return@awaitEachGesture
                     val dropCenterX = (hitRect.x + hitRect.width / 2f + latestDelta.x)
                         .coerceIn(0f, boardWidthPx)
@@ -709,14 +751,25 @@ private fun MotionBoardStage(
             }
         }
 
+        val immersiveSurface = LocalImmersiveSurface.current
         val boardModifier = Modifier
             .fillMaxWidth()
             .height(boardHeightDp)
             .clip(boardShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .background(
+                if (immersiveSurface) {
+                    Color(0x66120E0B)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+            )
             .border(
                 width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                color = if (immersiveSurface) {
+                    Color(0x44D4A64A)
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                },
                 shape = boardShape,
             )
             .semantics {
@@ -769,7 +822,14 @@ private fun MotionBoardStage(
                 val action = node.itemAction
                 val isItemDraggable = dragEnabled && item.interactive && item.draggable
                 val canClick = action != null && item.interactive && !board.locked && !isItemDraggable
-                val isDraggingItem = activeDrag?.draggedIds?.contains(item.id) == true
+                val isActivelyDragging = activeDrag?.draggedIds?.contains(item.id) == true
+                val isHoldingDrop = !isActivelyDragging &&
+                    effectivePendingDrop?.draggedIds?.contains(item.id) == true
+                val itemDragOffset = when {
+                    isActivelyDragging -> dragDelta
+                    isHoldingDrop -> effectivePendingDrop!!.delta
+                    else -> Offset.Zero
+                }
                 key(item.id, motion) {
                     MotionBoardItemView(
                         item = item,
@@ -792,13 +852,169 @@ private fun MotionBoardStage(
                         } else {
                             null
                         },
-                        isDragging = isDraggingItem,
-                        dragOffset = if (isDraggingItem) dragDelta else Offset.Zero,
+                        isDragging = isActivelyDragging,
+                        isHoldingDrop = isHoldingDrop,
+                        dragOffset = itemDragOffset,
                         pluginId = identity?.pluginId.orEmpty(),
                         pluginVersion = identity?.pluginVersion.orEmpty(),
                         reduceMotion = reduceMotion,
                     )
                 }
+            }
+            if (board.edges.isNotEmpty()) {
+                val edgeDraggedIds = activeDrag?.draggedIds ?: effectivePendingDrop?.draggedIds.orEmpty()
+                val edgeDragOffset = if (activeDrag != null) dragDelta else effectivePendingDrop?.delta ?: Offset.Zero
+                MotionBoardEdgesOverlay(
+                    edges = board.edges,
+                    itemRects = itemRects,
+                    draggedIds = edgeDraggedIds,
+                    dragOffset = edgeDragOffset,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MotionBoardEdgesOverlay(
+    edges: List<PluginMotionEdge>,
+    itemRects: Map<String, MotionBoardRect>,
+    draggedIds: Set<String>,
+    dragOffset: Offset,
+) {
+    val density = LocalDensity.current
+    val semanticColors = LocalLifeHubSemanticColors.current
+    val colorScheme = MaterialTheme.colorScheme
+
+    fun resolveEdgeColor(tone: PluginMotionTone): Color = when (tone) {
+        PluginMotionTone.NEGATIVE -> Color(0xFFC62828)
+        PluginMotionTone.PRIMARY -> colorScheme.primary
+        PluginMotionTone.SECONDARY -> colorScheme.secondary
+        PluginMotionTone.TERTIARY -> Color(0xFFD99A26)
+        PluginMotionTone.POSITIVE -> semanticColors.positive
+        PluginMotionTone.NEUTRAL -> colorScheme.onSurfaceVariant
+        PluginMotionTone.MUTED -> colorScheme.outline
+    }
+
+    fun anchorFor(id: String): Offset? {
+        val rect = itemRects[id] ?: return null
+        val dx = if (id in draggedIds) dragOffset.x else 0f
+        val dy = if (id in draggedIds) dragOffset.y else 0f
+        // 锚点落在卡片上方中央偏下一点（模拟图钉位置）。
+        return Offset(
+            x = rect.x + rect.width * 0.5f + dx,
+            y = rect.y + (rect.height * 0.14f).coerceAtMost(24f) + dy,
+        )
+    }
+
+    val resolvedEdges = edges.mapNotNull { edge ->
+        val start = anchorFor(edge.fromId) ?: return@mapNotNull null
+        val end = anchorFor(edge.toId) ?: return@mapNotNull null
+        Triple(edge, start, end)
+    }
+    if (resolvedEdges.isEmpty()) return
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(50f),
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val pinRadius = 5.5.dp.toPx()
+            val dashOn = 8.dp.toPx()
+            val dashOff = 6.dp.toPx()
+            resolvedEdges.forEach { (edge, start, end) ->
+                val lineColor = resolveEdgeColor(edge.tone)
+                val strokeWidth = edge.strokeWidthDp.coerceIn(1f, 6f).dp.toPx()
+                val dist = hypot((end.x - start.x).toDouble(), (end.y - start.y).toDouble()).toFloat()
+                // 毛线自然重力微垂（距离越远下垂略大，封顶 22dp）。
+                val sag = (dist * 0.08f).coerceIn(4.dp.toPx(), 22.dp.toPx())
+                val control = Offset(
+                    x = (start.x + end.x) * 0.5f,
+                    y = (start.y + end.y) * 0.5f + sag,
+                )
+                val pathEffect = if (edge.dashed) {
+                    PathEffect.dashPathEffect(floatArrayOf(dashOn, dashOff), 0f)
+                } else {
+                    null
+                }
+                val shadowPath = Path().apply {
+                    moveTo(start.x, start.y + 2.dp.toPx())
+                    quadraticTo(control.x, control.y + 3.dp.toPx(), end.x, end.y + 2.dp.toPx())
+                }
+                drawPath(
+                    path = shadowPath,
+                    color = Color.Black.copy(alpha = 0.28f),
+                    style = Stroke(
+                        width = strokeWidth + 1.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        pathEffect = pathEffect,
+                    ),
+                )
+                val mainPath = Path().apply {
+                    moveTo(start.x, start.y)
+                    quadraticTo(control.x, control.y, end.x, end.y)
+                }
+                drawPath(
+                    path = mainPath,
+                    color = lineColor,
+                    style = Stroke(
+                        width = strokeWidth,
+                        cap = StrokeCap.Round,
+                        pathEffect = pathEffect,
+                    ),
+                )
+                // 两端绘制立体感图钉圆点。
+                listOf(start, end).forEach { pt ->
+                    drawCircle(
+                        color = Color.Black.copy(alpha = 0.35f),
+                        radius = pinRadius,
+                        center = Offset(pt.x + 1.dp.toPx(), pt.y + 1.5.dp.toPx()),
+                    )
+                    drawCircle(
+                        color = lineColor,
+                        radius = pinRadius,
+                        center = pt,
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.55f),
+                        radius = pinRadius * 0.36f,
+                        center = Offset(pt.x - pinRadius * 0.25f, pt.y - pinRadius * 0.25f),
+                    )
+                }
+            }
+        }
+        // 在贝塞尔曲线中点（t = 0.5）绘制连线标签胶囊。
+        resolvedEdges.forEach { (edge, start, end) ->
+            if (edge.label.isBlank()) return@forEach
+            val lineColor = resolveEdgeColor(edge.tone)
+            val dist = hypot((end.x - start.x).toDouble(), (end.y - start.y).toDouble()).toFloat()
+            val sagPx = with(density) { (dist * 0.08f).coerceIn(4.dp.toPx(), 22.dp.toPx()) }
+            val midX = (start.x + end.x) * 0.5f
+            val midY = (start.y + end.y) * 0.5f + sagPx * 0.5f
+            val estWidthPx = with(density) { (edge.label.length * 11 + 20).dp.toPx() }
+            val estHeightPx = with(density) { 22.dp.toPx() }
+            Surface(
+                modifier = Modifier.offset {
+                    IntOffset(
+                        x = (midX - estWidthPx * 0.5f).roundToInt(),
+                        y = (midY - estHeightPx * 0.5f).roundToInt(),
+                    )
+                },
+                shape = RoundedCornerShape(999.dp),
+                color = Color(0xEE1F1916),
+                border = BorderStroke(1.dp, lineColor.copy(alpha = 0.85f)),
+                shadowElevation = 3.dp,
+            ) {
+                Text(
+                    text = edge.label,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFFFDF6E9),
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -853,6 +1069,7 @@ private fun MotionBoardItemView(
     clickable: Boolean,
     onClick: (() -> Unit)?,
     isDragging: Boolean,
+    isHoldingDrop: Boolean,
     dragOffset: Offset,
     pluginId: String,
     pluginVersion: String,
@@ -863,8 +1080,9 @@ private fun MotionBoardItemView(
         PluginDataLimits.MIN_MOTION_DURATION_MS,
         PluginDataLimits.MAX_MOTION_DURATION_MS,
     )
+    val holdAtDragOffset = isDragging || isHoldingDrop
     val targetOffset = IntOffset(rect.x.roundToInt(), rect.y.roundToInt())
-    val effectiveTargetOffset = if (isDragging) {
+    val effectiveTargetOffset = if (holdAtDragOffset) {
         IntOffset(
             (targetOffset.x + dragOffset.x).roundToInt(),
             (targetOffset.y + dragOffset.y).roundToInt(),
@@ -932,7 +1150,7 @@ private fun MotionBoardItemView(
         PluginMotionStyle.SLIDE -> {
             val animated by animateIntOffsetAsState(
                 targetValue = effectiveTargetOffset,
-                animationSpec = if (isDragging || reduceMotion) {
+                animationSpec = if (holdAtDragOffset || reduceMotion) {
                     snap()
                 } else {
                     tween(durationMillis = duration, easing = FastOutSlowInEasing)
@@ -945,7 +1163,7 @@ private fun MotionBoardItemView(
         PluginMotionStyle.SPRING -> {
             val animated by animateIntOffsetAsState(
                 targetValue = effectiveTargetOffset,
-                animationSpec = if (isDragging || reduceMotion) {
+                animationSpec = if (holdAtDragOffset || reduceMotion) {
                     snap()
                 } else {
                     spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
@@ -1011,7 +1229,13 @@ private fun MotionBoardItemView(
             val t = progress.value
             val x = from.x + (to.x - from.x) * t
             val y = from.y + (to.y - from.y) * t - sin(t * PI).toFloat() * arcHeight
-            offset = IntOffset(x.roundToInt(), y.roundToInt())
+            if (holdAtDragOffset) {
+                from = effectiveTargetOffset
+                to = effectiveTargetOffset
+                offset = effectiveTargetOffset
+            } else {
+                offset = IntOffset(x.roundToInt(), y.roundToInt())
+            }
         }
     }
 
@@ -1024,7 +1248,7 @@ private fun MotionBoardItemView(
         alpha = alpha,
         clickable = clickable,
         onClick = onClick,
-        isDragging = isDragging,
+        isDragging = holdAtDragOffset,
         pluginId = pluginId,
         pluginVersion = pluginVersion,
         minSideDp = minSideDp,
@@ -1130,11 +1354,62 @@ private fun MotionBoardItemFace(
                 Image(
                     bitmap = bitmap!!,
                     contentDescription = description,
-                    contentScale = ContentScale.Fit,
+                    contentScale = if (item.overlayLabels) ContentScale.FillBounds else ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(if (isCard) 0.dp else 2.dp),
+                        .padding(if (isCard || item.overlayLabels) 0.dp else 2.dp),
                 )
+                if (item.overlayLabels && (item.label.isNotBlank() || item.subLabel.isNotBlank())) {
+                    val overlayTextColor = if (item.tone == PluginMotionTone.MUTED) {
+                        Color(0xFFF3EAD8)
+                    } else {
+                        Color(0xFF231B15)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        if (item.leadingText.isNotBlank()) {
+                            Text(
+                                text = item.leadingText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (item.tone == PluginMotionTone.NEGATIVE) {
+                                    Color(0xFFB71C1C)
+                                } else {
+                                    overlayTextColor.copy(alpha = 0.72f)
+                                },
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                        if (item.label.isNotBlank()) {
+                            Text(
+                                text = item.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = overlayTextColor,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                        if (item.subLabel.isNotBlank()) {
+                            Text(
+                                text = item.subLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = overlayTextColor.copy(alpha = 0.76f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
             } else {
                 MotionBoardItemFallback(item = item, minSideDp = minSideDp)
             }

@@ -14,11 +14,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -52,7 +63,9 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +78,7 @@ import com.lifehub.app.capability.CapabilityDecision
 import com.lifehub.app.host.HostQrScanActivity
 import com.lifehub.app.plugin.QrScanOutcome
 import com.lifehub.app.plugin.runActionWithQrScan
+import com.lifehub.app.render.LocalImmersiveSurface
 import com.lifehub.app.render.PluginPageRenderer
 import com.lifehub.app.ui.theme.LifeHubContentWidth
 import com.lifehub.app.ui.theme.LifeHubSpacing
@@ -336,6 +350,206 @@ fun PluginPageScreen(
         isWideLayout -> LifeHubContentWidth.maxHome
         else -> LifeHubContentWidth.maxContent
     }
+    val isSingleWebStage = document.nodes.size == 1 &&
+        (document.nodes.first() as? com.lifehub.pluginapi.PluginNode.WebStage)?.fullScreen == true
+    val isImmersive = document.immersive || isSingleWebStage
+    val adjustImmersiveChrome = LocalImmersiveChrome.current
+    val hostView = LocalView.current
+    DisposableEffect(isImmersive) {
+        if (!isImmersive) {
+            onDispose { }
+        } else {
+            adjustImmersiveChrome(1)
+            val window = (hostView.context as? Activity)?.window
+            val controller = window?.let { WindowCompat.getInsetsController(it, hostView) }
+            val prevLightStatus = controller?.isAppearanceLightStatusBars
+            controller?.isAppearanceLightStatusBars = false
+            onDispose {
+                adjustImmersiveChrome(-1)
+                if (prevLightStatus != null) {
+                    controller.isAppearanceLightStatusBars = prevLightStatus
+                }
+            }
+        }
+    }
+
+    if (isImmersive) {
+        val artRepo = com.lifehub.app.plugin.art.LocalPluginArtRepository.current
+        val pluginVersion = plugin.manifest?.version.orEmpty()
+        val immersiveBgAsset = document.backgroundAsset
+        var immersiveBgBitmap by remember(plugin.pluginId, pluginVersion, immersiveBgAsset) {
+            mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+        }
+        LaunchedEffect(artRepo, plugin.pluginId, pluginVersion, immersiveBgAsset) {
+            immersiveBgBitmap = if (artRepo != null && !immersiveBgAsset.isNullOrBlank()) {
+                artRepo.loadMotionBackground(plugin.pluginId, pluginVersion, immersiveBgAsset)
+            } else {
+                null
+            }
+        }
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(Color(0xFF14100D)),
+        ) {
+            immersiveBgBitmap?.let { bmp ->
+                Image(
+                    bitmap = bmp,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (isSingleWebStage) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding(),
+                ) {
+                    key(initialParams) {
+                        PluginPageRenderer(
+                            pluginId = plugin.pluginId,
+                            document = document,
+                            initialParams = initialParams,
+                            onAction = { request -> runPluginAction(request) },
+                            onNavigate = onNavigate,
+                            onShowMessage = { message, actionLabel, onAction ->
+                                showLatestMessage(message, actionLabel, onAction)
+                            },
+                            pageData = pageData,
+                            onRefresh = { request -> requestRefresh(request) },
+                            wideLayout = isWideLayout,
+                            pluginVersion = pluginVersion,
+                            onExportImage = { fileName, bytes ->
+                                saveExportImage(exportContext, fileName, bytes)
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding(),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = contentMaxWidth)
+                            .fillMaxSize()
+                            .verticalScroll(scrollState)
+                            .padding(
+                                start = LifeHubSpacing.lg,
+                                end = LifeHubSpacing.lg,
+                                top = 54.dp,
+                                bottom = LifeHubSpacing.lg,
+                            ),
+                    ) {
+                        if (slowLoad && pageData.isEmpty() && sources.isNotEmpty()) {
+                            PluginPageSkeleton()
+                        } else {
+                            MaterialTheme(
+                                colorScheme = ImmersiveDarkColorScheme,
+                                typography = MaterialTheme.typography,
+                                shapes = MaterialTheme.shapes,
+                            ) {
+                                CompositionLocalProvider(LocalImmersiveSurface provides true) {
+                                    key(initialParams) {
+                                        PluginPageRenderer(
+                                            pluginId = plugin.pluginId,
+                                            document = document,
+                                            initialParams = initialParams,
+                                            onAction = { request -> runPluginAction(request) },
+                                            onNavigate = onNavigate,
+                                            onShowMessage = { message, actionLabel, onAction ->
+                                                showLatestMessage(message, actionLabel, onAction)
+                                            },
+                                            pageData = pageData,
+                                            onRefresh = { request -> requestRefresh(request) },
+                                            wideLayout = isWideLayout,
+                                            pluginVersion = pluginVersion,
+                                            onExportImage = { fileName, bytes ->
+                                                saveExportImage(exportContext, fileName, bytes)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // 右上角微信小程序风暗色毛玻璃悬浮胶囊（安全退路 + 顶栏动作，不破坏全屏沉浸感）。
+            val extraActions = document.topBarActions.filter { it !== fabAction }
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 8.dp, end = 10.dp),
+                shape = RoundedCornerShape(999.dp),
+                color = Color(0xB8181310),
+                border = BorderStroke(1.dp, Color(0x52D4A64A)),
+                shadowElevation = 4.dp,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                ) {
+                    extraActions.forEach { topAction ->
+                        val iconRes = topBarIconRes(topAction.icon) ?: return@forEach
+                        IconButton(
+                            onClick = {
+                                if (topAction.action.confirmDialog() != null) {
+                                    pendingTopBarAction = topAction
+                                } else {
+                                    runTopBarAction(topAction)
+                                }
+                            },
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(iconRes),
+                                contentDescription = topAction.contentDescription,
+                                tint = Color(0xFFF3E7CE),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    if (extraActions.isNotEmpty() && showBackButton) {
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(16.dp)
+                                .background(Color(0x44D4A64A)),
+                        )
+                    }
+                    if (showBackButton) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_arrow_back),
+                                contentDescription = stringResource(R.string.error_back),
+                                tint = Color(0xFFF3E7CE),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding(),
+            )
+        }
+    } else {
     Scaffold(
         modifier = modifier,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -455,6 +669,7 @@ fun PluginPageScreen(
                 }
             }
         }
+    }
     }
 
     val pendingAction = pendingTopBarAction
@@ -711,3 +926,40 @@ internal fun resolvePageRefreshRequest(
     dataRevisionChanged -> PluginRefreshRequest.ALL
     else -> localRequest
 }
+
+/**
+ * 深色沉浸式桌面专用毛玻璃色板：
+ * 当插件页面声明 `immersive = true` 时自动应用于内部 SDUI 节点（指标栏、按钮、卡片、舞台外框），
+ * 避免浅色主题白框浮在深色木桌/绒布背景上产生割裂感。
+ */
+private val ImmersiveDarkColorScheme = darkColorScheme(
+    primary = Color(0xFFE0BA74),
+    onPrimary = Color(0xFF231807),
+    primaryContainer = Color(0x664A3718),
+    onPrimaryContainer = Color(0xFFF6E7C8),
+    secondary = Color(0xFFC9BFA9),
+    onSecondary = Color(0xFF221D15),
+    secondaryContainer = Color(0xB827211B),
+    onSecondaryContainer = Color(0xFFF2E7D3),
+    tertiary = Color(0xFF8CC9A4),
+    onTertiary = Color(0xFF0A2A1A),
+    tertiaryContainer = Color(0x661E4431),
+    onTertiaryContainer = Color(0xFFD7F2E1),
+    error = Color(0xFFFFB4AB),
+    onError = Color(0xFF690005),
+    errorContainer = Color(0x887C1D1B),
+    onErrorContainer = Color(0xFFFFDAD6),
+    background = Color(0xFF14100D),
+    onBackground = Color(0xFFF3E9D8),
+    surface = Color(0xCC191512),
+    onSurface = Color(0xFFF3E9D8),
+    surfaceVariant = Color(0x992D2620),
+    onSurfaceVariant = Color(0xFFC4B7A3),
+    outline = Color(0x66B8A382),
+    outlineVariant = Color(0x44D4A64A),
+    surfaceContainerLowest = Color(0xCC110E0B),
+    surfaceContainerLow = Color(0xB8181411),
+    surfaceContainer = Color(0xC21F1A16),
+    surfaceContainerHigh = Color(0xCC28221D),
+    surfaceContainerHighest = Color(0xD6322B24),
+)

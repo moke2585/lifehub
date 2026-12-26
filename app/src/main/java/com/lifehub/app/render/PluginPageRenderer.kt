@@ -242,6 +242,9 @@ private val LocalPluginWideLayout = compositionLocalOf { false }
 /** 数据源重新加载入口，供空态、错误态的「重试」与局部刷新使用。 */
 internal val LocalPluginRefresh = compositionLocalOf<(PluginRefreshRequest) -> Unit> { {} }
 
+/** 当前页面是否处于深色沉浸式桌面，供卡片与舞台容器切换毛玻璃暗色样式。 */
+internal val LocalImmersiveSurface = compositionLocalOf { false }
+
 /** 当前页面所属插件身份；供需要按插件版本加载美术资源的节点复用。 */
 internal data class PluginRenderIdentity(
     val pluginId: String,
@@ -518,7 +521,7 @@ fun PluginPageRenderer(
     } else {
         -1
     }
-    val pageBgBitmap = rememberPluginAssetBitmap(document.backgroundAsset, isBoard = true)
+    val pageBgBitmap = if (document.immersive) null else rememberPluginAssetBitmap(document.backgroundAsset, isBoard = true)
     val contentBlock: @Composable () -> Unit = {
         if (splitIndex > 0) {
             Row(
@@ -538,6 +541,10 @@ fun PluginPageRenderer(
                 ) {
                     visibleNodes.drop(splitIndex).forEach { renderNode(it) }
                 }
+            }
+        } else if (visibleNodes.size == 1 && (visibleNodes.first() as? PluginNode.WebStage)?.fullScreen == true) {
+            Box(modifier = modifier.fillMaxSize()) {
+                renderNode(visibleNodes.first())
             }
         } else {
             Column(
@@ -937,6 +944,12 @@ private fun RenderNode(
             onRegionTrigger = onRegionTrigger,
         )
 
+        is PluginNode.WebStage -> PluginWebStageView(
+            node = node,
+            data = node.sourceId?.let { pageData[it] },
+            onRegionTrigger = onRegionTrigger,
+        )
+
         is PluginNode.ActionButton -> PluginActionButtonView(
             node = node,
             data = pageData[node.sourceId],
@@ -1308,17 +1321,28 @@ internal fun PluginCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    val immersiveSurface = LocalImmersiveSurface.current
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = LifeHubExpressiveShapes.tool,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = if (immersiveSurface) {
+                Color(0xB8181411)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            },
         ),
         border = BorderStroke(
             1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            if (immersiveSurface) {
+                Color(0x42D4A64A)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+            },
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        elevation = CardDefaults.cardElevation(
+            defaultElevation = if (immersiveSurface) 0.dp else 1.dp,
+        ),
     ) {
         content()
     }

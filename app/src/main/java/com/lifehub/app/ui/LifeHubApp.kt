@@ -53,7 +53,12 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
@@ -358,16 +363,25 @@ private fun PluginShell(
     var aiSettingsOpen by rememberSaveable { mutableStateOf(false) }
     var marketOpen by rememberSaveable { mutableStateOf(false) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+    var atHomeRoot by remember { mutableStateOf(true) }
+    val drawerGesturesAllowed = selectedTabId == HOME_TAB && atHomeRoot
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(drawerGesturesAllowed) {
+        if (!drawerGesturesAllowed && drawerState.isOpen) {
+            drawerState.close()
+        }
+    }
 
     LaunchedEffect(appUpdateState) {
         if (appUpdateState !is AppUpdateState.Failed) dismissedUpdateFailure = false
     }
 
     // 抽屉放在自适应导航外层，打开时覆盖底部栏/侧边栏，避免平板横屏布局冲突。
+    // 滑动呼出严格锁死在宿主主页根节点，避免在游戏页或插件子页内边缘滑动误触。
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = selectedTabId == HOME_TAB,
+        gesturesEnabled = drawerGesturesAllowed,
         drawerContent = {
             HomeDrawer(
                 themeAvailable = themeStore != null,
@@ -406,8 +420,19 @@ private fun PluginShell(
         if (drawerState.isOpen) {
             BackHandler { scope.launch { drawerState.close() } }
         }
-        // 官方 Material 3 自适应导航：手机使用底部导航栏，平板自动切换为左侧 NavigationRail。
+        var immersiveCount by remember { mutableIntStateOf(0) }
+        val immersiveChrome = immersiveCount > 0
+        val defaultSuiteType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(
+            currentWindowAdaptiveInfo(),
+        )
+        CompositionLocalProvider(
+            LocalImmersiveChrome provides { delta ->
+                immersiveCount = (immersiveCount + delta).coerceAtLeast(0)
+            },
+        ) {
+        // 官方 Material 3 自适应导航：手机使用底部导航栏，平板自动切换为左侧 NavigationRail；沉浸式全屏页面自动收起。
         NavigationSuiteScaffold(
+        layoutType = if (immersiveChrome) NavigationSuiteType.None else defaultSuiteType,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         navigationSuiteItems = {
             item(
@@ -487,6 +512,7 @@ private fun PluginShell(
                         onCloseAiSettings = { aiSettingsOpen = false },
                         onOpenAiSettings = { aiSettingsOpen = true },
                         onOpenDrawer = { scope.launch { drawerState.open() } },
+                        onAtHomeRootChange = { atHomeRoot = it },
                         aiRefreshTokens = aiRefreshTokens,
                         openPluginRequest = openPluginRequest,
                         onOpenPluginHandled = onOpenPluginHandled,
@@ -512,6 +538,7 @@ private fun PluginShell(
                 }
             }
         }
+    }
     }
     }
 
@@ -560,6 +587,8 @@ private fun PluginShell(
     }
 }
 
+internal val LocalImmersiveChrome = staticCompositionLocalOf<(Int) -> Unit> { {} }
+
 @Composable
 private fun PluginRoutes(
     plugins: List<PluginDescriptor>,
@@ -587,6 +616,7 @@ private fun PluginRoutes(
     onCloseAiSettings: () -> Unit,
     onOpenAiSettings: () -> Unit,
     onOpenDrawer: () -> Unit,
+    onAtHomeRootChange: (Boolean) -> Unit = {},
     aiRefreshTokens: Map<String, Int>,
     openPluginRequest: String? = null,
     onOpenPluginHandled: () -> Unit = {},
@@ -848,6 +878,9 @@ private fun PluginRoutes(
         pageId != null -> AppRoute(AppRouteKind.Page, pageId, pageStartId, pageStartParams)
         selectedId != null -> AppRoute(AppRouteKind.Detail, selectedId)
         else -> AppRoute(AppRouteKind.Home)
+    }
+    LaunchedEffect(route.kind) {
+        onAtHomeRootChange(route.kind == AppRouteKind.Home)
     }
     val reduceMotion = LocalReduceMotion.current
 
