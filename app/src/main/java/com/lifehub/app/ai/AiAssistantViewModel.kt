@@ -73,9 +73,7 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
     private val executor = app.aiToolExecutor
     private val settings = app.aiSettings
     private val confirmationStore = app.aiConfirmationStore
-    private val conversationStore = SharedPreferencesAiConversationStore(
-        application.getSharedPreferences("lifehub_ai_conversation", Context.MODE_PRIVATE),
-    )
+    private val conversationStore = app.aiConversationStore
 
     private val _state = MutableStateFlow(AiAssistantUiState())
     val state: StateFlow<AiAssistantUiState> = _state.asStateFlow()
@@ -429,6 +427,7 @@ class AiAssistantViewModel(application: Application) : AndroidViewModel(applicat
             .orEmpty()
 
     override fun onCleared() {
+        stopFlag.set(true)
         mainHandler.removeCallbacksAndMessages(null)
         super.onCleared()
     }

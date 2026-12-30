@@ -82,7 +82,14 @@ class AiSettingsViewModel(application: Application) : AndroidViewModel(applicati
     /** 新增或更新档案；返回错误原因，成功返回 null。 */
     fun saveProfile(profile: AiProviderProfile): String? = settings.saveProfile(profile)
 
-    fun deleteProfile(id: String): String? = settings.deleteProfile(id)
+    fun deleteProfile(id: String): String? {
+        val error = settings.deleteProfile(id)
+        if (error == null) {
+            secrets.saveApiKey(id, null)
+            refreshSettings()
+        }
+        return error
+    }
 
     fun setActiveProfile(id: String): String? = settings.setActiveProfile(id)
 
@@ -130,6 +137,7 @@ class AiSettingsViewModel(application: Application) : AndroidViewModel(applicati
     fun clearConversation() {
         app.aiConversationEngine.clear()
         app.aiConfirmationStore.clear()
+        app.aiConversationStore.clear()
     }
 
     fun clearAudit() {

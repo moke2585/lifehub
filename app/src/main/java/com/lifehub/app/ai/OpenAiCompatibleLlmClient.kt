@@ -110,19 +110,22 @@ class OpenAiCompatibleLlmClient(
         if (!settings.enabled) return@withContext LlmResponse.Failure(AiLlmErrors.DISABLED)
         if (!settings.isConfigured) return@withContext LlmResponse.Failure(AiLlmErrors.UNCONFIGURED)
         val apiKey = apiKeyProvider()?.takeIf { it.isNotBlank() }
-            ?: return@withContext LlmResponse.Failure(AiLlmErrors.MISSING_KEY)
+        if (apiKey == null && !AiEndpointRules.isLocalHost(settings.baseUrl)) {
+            return@withContext LlmResponse.Failure(AiLlmErrors.MISSING_KEY)
+        }
         val url = AiEndpointRules.resolveChatCompletionsUrl(settings.baseUrl, allowInsecure)
             .getOrElse { return@withContext LlmResponse.Failure(AiLlmErrors.INVALID_ENDPOINT) }
 
         val payload = buildRequestBody(settings.model, request).toString()
+        val headers = buildMap {
+            if (apiKey != null) put("Authorization", "Bearer $apiKey")
+            put("Content-Type", "application/json")
+            put("Accept", "application/json")
+        }
         val response = try {
             transport.post(
                 url = url,
-                headers = mapOf(
-                    "Authorization" to "Bearer $apiKey",
-                    "Content-Type" to "application/json",
-                    "Accept" to "application/json",
-                ),
+                headers = headers,
                 body = payload.toByteArray(Charsets.UTF_8),
                 timeoutMs = timeoutMs,
             )
@@ -147,7 +150,9 @@ class OpenAiCompatibleLlmClient(
         if (!settings.enabled) return@withContext LlmResponse.Failure(AiLlmErrors.DISABLED)
         if (!settings.isConfigured) return@withContext LlmResponse.Failure(AiLlmErrors.UNCONFIGURED)
         val apiKey = apiKeyProvider()?.takeIf { it.isNotBlank() }
-            ?: return@withContext LlmResponse.Failure(AiLlmErrors.MISSING_KEY)
+        if (apiKey == null && !AiEndpointRules.isLocalHost(settings.baseUrl)) {
+            return@withContext LlmResponse.Failure(AiLlmErrors.MISSING_KEY)
+        }
         val url = AiEndpointRules.resolveChatCompletionsUrl(settings.baseUrl, allowInsecure)
             .getOrElse { return@withContext LlmResponse.Failure(AiLlmErrors.INVALID_ENDPOINT) }
 
@@ -208,11 +213,11 @@ class OpenAiCompatibleLlmClient(
         val response = try {
             streamTransport.stream(
                 url = url,
-                headers = mapOf(
-                    "Authorization" to "Bearer $apiKey",
-                    "Content-Type" to "application/json",
-                    "Accept" to "text/event-stream",
-                ),
+                headers = buildMap {
+                    if (apiKey != null) put("Authorization", "Bearer $apiKey")
+                    put("Content-Type", "application/json")
+                    put("Accept", "text/event-stream")
+                },
                 body = payload.toByteArray(Charsets.UTF_8),
                 timeoutMs = timeoutMs,
                 stopped = stopped,

@@ -1,6 +1,7 @@
 package com.lifehub.aiharness
 
 import com.lifehub.pluginapi.PluginAiToolLimits
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -17,6 +18,8 @@ const val DEFAULT_AI_SYSTEM_PROMPT = """你是 LifeHub 的 AI 助手 Hubby。
 
 const val DEFAULT_MAX_TOOL_ROUNDS = 4
 const val DEFAULT_MAX_TOOL_CALLS_PER_ROUND = 8
+private const val MAX_CONTEXT_MESSAGES = 40
+private const val MAX_CONTEXT_IMAGE_TURNS = 2
 
 /** 模型把工具标记写进正文时的残片，容忍零宽字符与多余空白。 */
 private val TOOL_MARKUP = Regex(
@@ -279,8 +282,14 @@ class AiConversationEngine(
 
         val refreshed = try {
             executor.authorizedTools()
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
-            return fail("读取工具授权失败")
+            return rejectPending(
+                current,
+                PluginToolErrorCode.INTERNAL_ERROR,
+                "读取工具授权失败",
+            )
         }
         val descriptor = refreshed.firstOrNull {
             it.pluginId == current.call.descriptor.pluginId &&
@@ -349,11 +358,24 @@ class AiConversationEngine(
         finishDraft()
     }
 
-    /** 导出当前会话快照（不含流式草稿与待确认卡片）。 */
-    fun exportSnapshot(): AiConversationSnapshot = AiConversationSnapshot(
-        messages = messageList.filterNot { it is AiChatMessage.ConfirmationRequest },
-        llmMessages = llmMessages.toList(),
-    )
+    /** 导出当前会话快照（不含流式草稿与待确认卡片）；存在未闭合确认时剥离末尾悬空 tool_calls 轮次，防止重启后 HTTP 400。 */
+    fun exportSnapshot(): AiConversationSnapshot {
+        val safeLlm = if (pending != null) stripTrailingUnclosedToolRound(llmMessages) else llmMessages.toList()
+        return AiConversationSnapshot(
+            messages = messageList.filterNot { it is AiChatMessage.ConfirmationRequest },
+            llmMessages = safeLlm,
+        )
+    }
+
+    private fun stripTrailingUnclosedToolRound(items: List<LlmMessage>): List<LlmMessage> {
+        var cut = items.size
+        while (cut > 0 && items[cut - 1] is LlmMessage.Tool) cut--
+        if (cut > 0) {
+            val prev = items[cut - 1]
+            if (prev is LlmMessage.Assistant && prev.toolCalls.isNotEmpty()) cut--
+        }
+        return items.subList(0, cut).toList()
+    }
 
     /** 进程重建后恢复会话：只在当前引擎为空且没有待确认操作时生效。 */
     fun restoreSnapshot(snapshot: AiConversationSnapshot): Boolean {
@@ -414,6 +436,8 @@ class AiConversationEngine(
 
         val tools = try {
             executor.authorizedTools()
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             return fail("读取工具列表失败")
         }
@@ -427,7 +451,7 @@ class AiConversationEngine(
             llm.stream(
                 request = LlmRequest(
                     systemPrompt = systemPromptWithCurrentTime(),
-                    messages = llmMessages.toList(),
+                    messages = buildRequestMessages(),
                     tools = tools.map { it.toLlmTool() },
                 ),
                 onTextDelta = { delta ->
@@ -437,6 +461,8 @@ class AiConversationEngine(
                 },
                 stopped = stopped,
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             return failDraft("模型请求失败")
         }
@@ -563,9 +589,30 @@ class AiConversationEngine(
         draftText = ""
     }
 
-    /** 失败前先把已输出的草稿落成助手消息，再追加错误。 */
+    /** 构造发送给模型的上下文窗口：对齐到 User 边界且仅保留最近 2 轮历史图片，防止多轮对话超限或切断 tool_calls 配对。 */
+    private fun buildRequestMessages(): List<LlmMessage> {
+        val window = if (llmMessages.size <= MAX_CONTEXT_MESSAGES) {
+            llmMessages.toList()
+        } else {
+            val start = (llmMessages.size - MAX_CONTEXT_MESSAGES).coerceAtLeast(0)
+            val aligned = (start until llmMessages.size).firstOrNull { llmMessages[it] is LlmMessage.User }
+            if (aligned != null) llmMessages.subList(aligned, llmMessages.size).toList() else llmMessages.toList()
+        }
+        var keptImageTurns = 0
+        val out = window.toMutableList()
+        for (i in out.lastIndex downTo 0) {
+            val msg = out[i]
+            if (msg is LlmMessage.User && msg.images.isNotEmpty()) {
+                if (keptImageTurns < MAX_CONTEXT_IMAGE_TURNS) keptImageTurns++
+                else out[i] = msg.copy(images = emptyList())
+            }
+        }
+        return out
+    }
+
+    /** 失败前先把已输出的可见草稿落成助手消息，再追加错误。 */
     private fun failDraft(message: String): AiTurnResult {
-        val text = draftText
+        val text = visibleDraftText(draftText)
         if (draftActive && text.isNotBlank()) {
             messageList += AiChatMessage.Assistant(text)
             llmMessages += LlmMessage.Assistant(text)
@@ -574,9 +621,9 @@ class AiConversationEngine(
         return fail(message)
     }
 
-    /** 用户停止生成：保留已输出文本，不追加错误，也不执行任何工具。 */
+    /** 用户停止生成：保留已输出的可见文本，不追加错误，也不执行任何工具。 */
     private fun stopFinish(): AiTurnResult {
-        val text = draftText
+        val text = visibleDraftText(draftText)
         finishDraft()
         if (text.isNotBlank()) {
             messageList += AiChatMessage.Assistant(text)
@@ -636,6 +683,8 @@ class AiConversationEngine(
                     confirmed = confirmed,
                 ),
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             PluginToolResult.Failure(
                 PluginToolErrorCode.INTERNAL_ERROR,

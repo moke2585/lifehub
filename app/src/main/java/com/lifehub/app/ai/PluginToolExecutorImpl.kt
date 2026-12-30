@@ -24,6 +24,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /**
  * 宿主侧 AI 工具执行器。
@@ -45,6 +48,9 @@ class PluginToolExecutorImpl(
 ) : PluginToolExecutor {
 
     private val locks = ConcurrentHashMap<String, Mutex>()
+    private val ipcExecutor = Executors.newCachedThreadPool { r ->
+        Thread(r, "LifeHub-AiToolIpc").apply { isDaemon = true }
+    }
 
     override suspend fun catalog(): List<PluginToolDescriptor> = catalogProvider()
 
@@ -126,11 +132,20 @@ class PluginToolExecutorImpl(
         val mutex = locks.computeIfAbsent(request.pluginId) { Mutex() }
         val response = try {
             mutex.withLock {
-                withTimeout(timeoutMillis) {
-                    withContext(ioDispatcher) { invoke(payload) }
+                withContext(ioDispatcher) {
+                    val future = ipcExecutor.submit<PluginAiToolCallResponse?> { invoke(payload) }
+                    try {
+                        future.get(timeoutMillis, TimeUnit.MILLISECONDS)
+                    } catch (e: TimeoutException) {
+                        future.cancel(true)
+                        throw e
+                    } catch (e: CancellationException) {
+                        future.cancel(true)
+                        throw e
+                    }
                 }
             }
-        } catch (_: TimeoutCancellationException) {
+        } catch (_: TimeoutException) {
             return failure(
                 request = request,
                 tool = tool,

@@ -1061,6 +1061,7 @@ private fun ChatMessageRow(
             pluginName = pluginNames[message.pluginId] ?: message.pluginId,
             enabled = !busy && pendingConfirmationId == message.confirmationId &&
                 confirmationEnabled,
+            cancelEnabled = !busy && pendingConfirmationId == message.confirmationId,
             unavailable = pendingConfirmationId == message.confirmationId && !confirmationEnabled,
             onConfirm = onConfirm,
             onCancel = onCancel,
@@ -1377,6 +1378,7 @@ private fun ConfirmationCard(
     message: AiChatMessage.ConfirmationRequest,
     pluginName: String,
     enabled: Boolean,
+    cancelEnabled: Boolean = enabled,
     unavailable: Boolean,
     onConfirm: (String) -> Unit,
     onCancel: (String) -> Unit,
@@ -1478,7 +1480,7 @@ private fun ConfirmationCard(
             ) {
                 TextButton(
                     onClick = { onCancel(message.confirmationId) },
-                    enabled = enabled,
+                    enabled = cancelEnabled,
                 ) {
                     Text(stringResource(R.string.ai_confirm_cancel))
                 }

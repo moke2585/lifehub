@@ -789,10 +789,9 @@ private fun ModelSelector(
     ) {
         OutlinedTextField(
             value = model,
-            onValueChange = {},
-            readOnly = true,
+            onValueChange = onSelect,
             modifier = Modifier
-                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                .menuAnchor(MenuAnchorType.PrimaryEditable)
                 .fillMaxWidth(),
             label = { Text(stringResource(R.string.ai_settings_model)) },
             placeholder = { Text(stringResource(R.string.ai_settings_model_hint)) },

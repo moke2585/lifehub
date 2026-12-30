@@ -39,20 +39,23 @@ class AnthropicMessagesLlmClient(
         if (!settings.enabled) return@withContext LlmResponse.Failure(AiLlmErrors.DISABLED)
         if (!settings.isConfigured) return@withContext LlmResponse.Failure(AiLlmErrors.UNCONFIGURED)
         val apiKey = apiKeyProvider()?.takeIf { it.isNotBlank() }
-            ?: return@withContext LlmResponse.Failure(AiLlmErrors.MISSING_KEY)
+        if (apiKey == null && !AiEndpointRules.isLocalHost(settings.baseUrl)) {
+            return@withContext LlmResponse.Failure(AiLlmErrors.MISSING_KEY)
+        }
         val url = AiEndpointRules.resolveAnthropicMessagesUrl(settings.baseUrl, allowInsecure)
             .getOrElse { return@withContext LlmResponse.Failure(AiLlmErrors.INVALID_ENDPOINT) }
 
         val payload = buildRequestBody(settings.model, request).toString()
+        val headers = buildMap {
+            if (apiKey != null) put("x-api-key", apiKey)
+            put("anthropic-version", ANTHROPIC_VERSION)
+            put("Content-Type", "application/json")
+            put("Accept", "application/json")
+        }
         val response = try {
             transport.post(
                 url = url,
-                headers = mapOf(
-                    "x-api-key" to apiKey,
-                    "anthropic-version" to ANTHROPIC_VERSION,
-                    "Content-Type" to "application/json",
-                    "Accept" to "application/json",
-                ),
+                headers = headers,
                 body = payload.toByteArray(Charsets.UTF_8),
                 timeoutMs = timeoutMs,
             )
@@ -77,7 +80,9 @@ class AnthropicMessagesLlmClient(
         if (!settings.enabled) return@withContext LlmResponse.Failure(AiLlmErrors.DISABLED)
         if (!settings.isConfigured) return@withContext LlmResponse.Failure(AiLlmErrors.UNCONFIGURED)
         val apiKey = apiKeyProvider()?.takeIf { it.isNotBlank() }
-            ?: return@withContext LlmResponse.Failure(AiLlmErrors.MISSING_KEY)
+        if (apiKey == null && !AiEndpointRules.isLocalHost(settings.baseUrl)) {
+            return@withContext LlmResponse.Failure(AiLlmErrors.MISSING_KEY)
+        }
         val url = AiEndpointRules.resolveAnthropicMessagesUrl(settings.baseUrl, allowInsecure)
             .getOrElse { return@withContext LlmResponse.Failure(AiLlmErrors.INVALID_ENDPOINT) }
 
@@ -149,12 +154,12 @@ class AnthropicMessagesLlmClient(
         val response = try {
             streamTransport.stream(
                 url = url,
-                headers = mapOf(
-                    "x-api-key" to apiKey,
-                    "anthropic-version" to ANTHROPIC_VERSION,
-                    "Content-Type" to "application/json",
-                    "Accept" to "text/event-stream",
-                ),
+                headers = buildMap {
+                    if (apiKey != null) put("x-api-key", apiKey)
+                    put("anthropic-version", ANTHROPIC_VERSION)
+                    put("Content-Type", "application/json")
+                    put("Accept", "text/event-stream")
+                },
                 body = payload.toByteArray(Charsets.UTF_8),
                 timeoutMs = timeoutMs,
                 stopped = stopped,

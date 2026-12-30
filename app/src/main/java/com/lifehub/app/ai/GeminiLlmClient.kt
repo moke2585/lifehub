@@ -38,7 +38,9 @@ class GeminiLlmClient(
         if (!settings.enabled) return@withContext LlmResponse.Failure(AiLlmErrors.DISABLED)
         if (!settings.isConfigured) return@withContext LlmResponse.Failure(AiLlmErrors.UNCONFIGURED)
         val apiKey = apiKeyProvider()?.takeIf { it.isNotBlank() }
-            ?: return@withContext LlmResponse.Failure(AiLlmErrors.MISSING_KEY)
+        if (apiKey == null && !AiEndpointRules.isLocalHost(settings.baseUrl)) {
+            return@withContext LlmResponse.Failure(AiLlmErrors.MISSING_KEY)
+        }
         val url = AiEndpointRules.resolveGeminiGenerateContentUrl(
             baseUrl = settings.baseUrl,
             model = settings.model,
@@ -46,14 +48,15 @@ class GeminiLlmClient(
         ).getOrElse { return@withContext LlmResponse.Failure(AiLlmErrors.INVALID_ENDPOINT) }
 
         val payload = buildRequestBody(request).toString()
+        val headers = buildMap {
+            if (apiKey != null) put("x-goog-api-key", apiKey)
+            put("Content-Type", "application/json")
+            put("Accept", "application/json")
+        }
         val response = try {
             transport.post(
                 url = url,
-                headers = mapOf(
-                    "x-goog-api-key" to apiKey,
-                    "Content-Type" to "application/json",
-                    "Accept" to "application/json",
-                ),
+                headers = headers,
                 body = payload.toByteArray(Charsets.UTF_8),
                 timeoutMs = timeoutMs,
             )
@@ -78,7 +81,9 @@ class GeminiLlmClient(
         if (!settings.enabled) return@withContext LlmResponse.Failure(AiLlmErrors.DISABLED)
         if (!settings.isConfigured) return@withContext LlmResponse.Failure(AiLlmErrors.UNCONFIGURED)
         val apiKey = apiKeyProvider()?.takeIf { it.isNotBlank() }
-            ?: return@withContext LlmResponse.Failure(AiLlmErrors.MISSING_KEY)
+        if (apiKey == null && !AiEndpointRules.isLocalHost(settings.baseUrl)) {
+            return@withContext LlmResponse.Failure(AiLlmErrors.MISSING_KEY)
+        }
         val url = AiEndpointRules.resolveGeminiStreamUrl(
             baseUrl = settings.baseUrl,
             model = settings.model,
@@ -119,10 +124,13 @@ class GeminiLlmClient(
                 candidate?.get("content")?.jsonObject?.get("parts")?.jsonArray
             }.getOrNull() ?: return@onLine
             parts.filterIsInstance<JsonObject>().forEach { part ->
-                val piece = part["text"].textOrNull().orEmpty()
-                if (piece.isNotEmpty()) {
-                    text.append(piece)
-                    onTextDelta(piece)
+                val isThought = part["thought"].textOrNull() == "true"
+                if (!isThought) {
+                    val piece = part["text"].textOrNull().orEmpty()
+                    if (piece.isNotEmpty()) {
+                        text.append(piece)
+                        onTextDelta(piece)
+                    }
                 }
                 (part["functionCall"] as? JsonObject)?.let { functionCalls += it }
             }
@@ -132,11 +140,11 @@ class GeminiLlmClient(
         val response = try {
             streamTransport.stream(
                 url = url,
-                headers = mapOf(
-                    "x-goog-api-key" to apiKey,
-                    "Content-Type" to "application/json",
-                    "Accept" to "text/event-stream",
-                ),
+                headers = buildMap {
+                    if (apiKey != null) put("x-goog-api-key", apiKey)
+                    put("Content-Type", "application/json")
+                    put("Accept", "text/event-stream")
+                },
                 body = payload.toByteArray(Charsets.UTF_8),
                 timeoutMs = timeoutMs,
                 stopped = stopped,
@@ -302,7 +310,9 @@ class GeminiLlmClient(
         }.getOrNull() ?: return LlmResponse.Failure(AiLlmErrors.NO_CONTENT)
 
         val objects = parts.filterIsInstance<JsonObject>()
-        val text = objects.joinToString(separator = "") { it["text"].textOrNull().orEmpty() }
+        val text = objects
+            .filterNot { it["thought"].textOrNull() == "true" }
+            .joinToString(separator = "") { it["text"].textOrNull().orEmpty() }
         val toolCalls = objects
             .mapNotNull { it["functionCall"] as? JsonObject }
             .mapIndexedNotNull { index, call ->

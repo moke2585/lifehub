@@ -108,10 +108,11 @@ class SharedPreferencesAiConversationStore(
         var payload = StoredAiConversation(messages = messages, llmMessages = llmMessages)
         var encoded = json.encodeToString(payload)
         if (encoded.length > maxChars) {
-            // 超大对话优先保留最近的消息与上下文，避免私有存储无限膨胀。
+            // 超大对话优先保留最近的消息与上下文，且对齐到 user 边界避免切断 tool_calls 配对导致 HTTP 400。
+            val trimmedLlm = trimLlmAlignedToUser(llmMessages, MAX_LLM_WHEN_TRIMMED)
             payload = payload.copy(
                 messages = messages.takeLast(MAX_MESSAGES_WHEN_TRIMMED),
-                llmMessages = llmMessages.takeLast(MAX_LLM_WHEN_TRIMMED),
+                llmMessages = trimmedLlm,
             )
             encoded = json.encodeToString(payload)
         }
@@ -132,6 +133,17 @@ class SharedPreferencesAiConversationStore(
 
     override fun clear() {
         preferences.edit { remove(KEY_CONVERSATION) }
+    }
+
+    private fun trimLlmAlignedToUser(
+        items: List<StoredLlmMessage>,
+        limit: Int,
+    ): List<StoredLlmMessage> {
+        if (items.size <= limit) return items
+        val start = (items.size - limit).coerceAtLeast(0)
+        val aligned = (start until items.size).firstOrNull { items[it].role == "user" }
+            ?: return emptyList()
+        return items.subList(aligned, items.size)
     }
 
     private fun StoredAiChatMessage.toChatMessage(): AiChatMessage? = when (kind) {

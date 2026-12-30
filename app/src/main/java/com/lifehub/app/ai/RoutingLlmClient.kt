@@ -50,18 +50,22 @@ class RoutingLlmClient(
             stopped = stopped,
         )
         val failure = streamed as? LlmResponse.Failure ?: return streamed
-        if (emitted || stopped() || failure.message in CONFIG_ERRORS) return streamed
+        if (emitted || stopped() || failure.message in NO_FALLBACK_ERRORS) return streamed
         return client.complete(request)
     }
 
     private companion object {
-        /** 重试结果相同的配置类错误，不做无谓的第二次请求。 */
-        val CONFIG_ERRORS = setOf(
+        /** 配置错误与鉴权/余额/限流错误不再盲目回退非流式，避免加倍请求。 */
+        val NO_FALLBACK_ERRORS = setOf(
             AiLlmErrors.DISABLED,
             AiLlmErrors.UNCONFIGURED,
             AiLlmErrors.MISSING_KEY,
             AiLlmErrors.INVALID_ENDPOINT,
             AiLlmErrors.UNSUPPORTED_PROTOCOL,
+            AiLlmErrors.httpMessage(401),
+            AiLlmErrors.httpMessage(402),
+            AiLlmErrors.httpMessage(403),
+            AiLlmErrors.httpMessage(429),
         )
     }
 }
