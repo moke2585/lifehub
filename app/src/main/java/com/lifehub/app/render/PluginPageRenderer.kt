@@ -123,6 +123,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.ImageBitmap
 import com.lifehub.app.plugin.art.LocalPluginArtRepository
 import androidx.compose.ui.graphics.Path
@@ -740,10 +741,15 @@ private fun RenderNode(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.matchParentSize(),
                     )
+                    val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
                     Box(
                         modifier = Modifier
                             .matchParentSize()
-                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.36f)),
+                            .background(
+                                MaterialTheme.colorScheme.surface.copy(
+                                    alpha = if (isDarkSurface) 0.80f else 0.28f,
+                                ),
+                            ),
                     )
                     Column(
                         modifier = Modifier.padding(LifeHubSpacing.lg),
@@ -3598,10 +3604,16 @@ private fun PluginDatePickerField(
     }
     var showDialog by remember { mutableStateOf(false) }
     val displayText = date?.format(formatter).orEmpty()
+    val a11yLabel = if (displayText.isNotBlank()) {
+        "${node.placeholder.ifBlank { "选择日期" }}：$displayText"
+    } else {
+        node.placeholder.ifBlank { "选择日期" }
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button) { showDialog = true },
+            .semantics { contentDescription = a11yLabel }
+            .clickable(role = Role.Button, onClickLabel = a11yLabel) { showDialog = true },
     ) {
         OutlinedTextField(
             value = displayText,
