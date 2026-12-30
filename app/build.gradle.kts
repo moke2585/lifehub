@@ -110,6 +110,18 @@ android {
         unitTests {
             // Robolectric 需要读取合并后的资源与 manifest。
             isIncludeAndroidResources = true
+            all {
+                it.maxHeapSize = "2048m"
+                it.jvmArgs("-XX:MaxMetaspaceSize=1024m")
+                // Robolectric Native Graphics (Skia/ICU) 的 C++ 层在含非 ASCII 路径的 Temp 目录下会加载失败，
+                // 检测到系统临时目录含非 ASCII 字符时自动切到纯 ASCII 临时目录，确保 Compose 截图与行为测试稳定。
+                val sysTmp = System.getProperty("java.io.tmpdir").orEmpty()
+                if (sysTmp.any { it.code > 127 }) {
+                    val asciiTmp = file("${rootProject.projectDir.toPath().root}Temp/lifehub-robolectric-tmp")
+                    asciiTmp.mkdirs()
+                    it.systemProperty("java.io.tmpdir", asciiTmp.absolutePath)
+                }
+            }
         }
     }
 }
@@ -170,8 +182,11 @@ dependencies {
     implementation(libs.androidx.compose.material3.adaptive.navigation.suite)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
     testImplementation(project(":plugin-testing"))
 }
