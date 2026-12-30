@@ -13,6 +13,8 @@ java {
 
 dependencies {
     api(project(":plugin-api"))
+    implementation(libs.kotlinx.serialization.json)
+    testImplementation(libs.junit)
 }
 
 publishing {

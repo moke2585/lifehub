@@ -442,6 +442,11 @@ data class PluginDataResult(
      * 只写入用户尚未改动过的输入；页面未声明的 id、导航参数已给出的 id 与不在选项内的值会被忽略。
      */
     val fieldValues: Map<String, String> = emptyMap(),
+    /**
+     * webStage 节点专用的大容量自定义载荷（通常为 JSON 字符串，上限 256KB），
+     * 用于棋盘/画布/复杂状态等场景，免受 fieldValues 单字段 500 字符限制。
+     */
+    val webPayload: String? = null,
 )
 
 @Serializable
@@ -515,4 +520,9 @@ object PluginDataLimits {
     const val MAX_BOOK_PAGES: Int = 120
     const val MAX_BOOK_STICKERS_PER_PAGE: Int = 24
     const val MAX_BOOK_BODY_LENGTH: Int = 4000
+
+    // ---- schema v2：webStage ----
+
+    /** webStage 专用载荷长度上限（256 KB 字符）。 */
+    const val MAX_WEB_PAYLOAD_LENGTH: Int = 262_144
 }

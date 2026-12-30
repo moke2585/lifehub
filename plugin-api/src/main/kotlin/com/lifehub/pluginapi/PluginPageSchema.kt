@@ -547,6 +547,8 @@ sealed class PluginNode {
         val fullScreen: Boolean = true,
         /** fullScreen = false 时的舞台宽高比（0.4..2.5）。 */
         val aspectRatio: Float? = null,
+        /** 可选加载底色（"#RRGGBB" 或 "#AARRGGBB"）；为空时自动跟随宿主当前主题 surface 颜色。 */
+        val backgroundColor: String? = null,
     ) : PluginNode()
 
     @Serializable

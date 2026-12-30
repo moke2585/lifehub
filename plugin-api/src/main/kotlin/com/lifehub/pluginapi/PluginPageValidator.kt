@@ -9,6 +9,7 @@ object PluginPageValidator {
     private val dataSourcePattern = Regex("^[a-z][a-zA-Z0-9_]{0,63}$")
     private val actionIdPattern = Regex("^[a-z][a-zA-Z0-9_.-]*$")
     private val paramKeyPattern = Regex("^[a-zA-Z][a-zA-Z0-9_]{0,63}$")
+    private val WEB_HEX_COLOR_PATTERN = Regex("^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$")
 
     fun validate(
         document: PluginPageDocument,
@@ -1023,6 +1024,14 @@ object PluginPageValidator {
                                 report(
                                     PluginIssueCode.INVALID_SCHEMA,
                                     "webStage 宽高比必须在 0.4..2.5 之间",
+                                )
+                            }
+                        }
+                        node.backgroundColor?.let { hex ->
+                            if (!WEB_HEX_COLOR_PATTERN.matches(hex)) {
+                                report(
+                                    PluginIssueCode.INVALID_SCHEMA,
+                                    "webStage 背景色必须为 #RRGGBB 或 #AARRGGBB 格式：$hex",
                                 )
                             }
                         }

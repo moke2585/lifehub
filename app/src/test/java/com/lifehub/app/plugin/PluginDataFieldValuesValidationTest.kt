@@ -25,6 +25,20 @@ class PluginDataFieldValuesValidationTest {
         )
     }
 
+    @Test
+    fun validatesWebStagePayloadLimit() {
+        validatePluginDataWebPayload(null)
+        validatePluginDataWebPayload("")
+        validatePluginDataWebPayload("{\"board\":\"" + "x".repeat(4096) + "\"}")
+        validatePluginDataWebPayload("a".repeat(PluginDataLimits.MAX_WEB_PAYLOAD_LENGTH))
+        assertTrue(
+            "应拒绝超过 256KB 上限的 webPayload",
+            runCatching {
+                validatePluginDataWebPayload("a".repeat(PluginDataLimits.MAX_WEB_PAYLOAD_LENGTH + 1))
+            }.isFailure,
+        )
+    }
+
     private fun assertRejected(fieldValues: Map<String, String>) {
         assertTrue(
             "应拒绝非法回填输入：size=${fieldValues.size}",
