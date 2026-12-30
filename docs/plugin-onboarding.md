@@ -20,6 +20,8 @@
 | 任务清单 | <https://github.com/moke2585/lifehub-plugin-memo> | 第一方插件 |
 | 旅迹 | <https://github.com/moke2585/lifehub-plugin-travel> | 第一方插件（协议 v2 分片范例） |
 | 月芽 | <https://github.com/moke2585/lifehub-plugin-lunasprout> | 第一方插件（**最小最规范，推荐作脚手架与范例**） |
+| 玩趣 | <https://github.com/moke2585/lifehub-plugin-playfun> | 第一方插件（`webStage` 沉浸舞台 + `network.lan` 联机 + 21 款游戏范例） |
+| 番茄钟 | `lifehub-plugin-pomodoro`（本地仓库） | 第一方插件（`webStage` + 后台环境音 + 强制专注 + 悬浮窗范例） |
 | 插件 SDK | <https://moke2585.github.io/lifehub/maven> | Maven 构件仓库：`com.lifehub:plugin-api` / `plugin-runtime` / `plugin-testing` / `dev-harness` |
 
 ## 2. 架构 60 秒
@@ -34,7 +36,7 @@
 
 | 想做的事 | 结论 |
 |---|---|
-| 自绘 Canvas / 原生 View / WebView | **不行**。UI 只能是宿主声明式节点；柱状图、环图、地图、日历等已有现成节点，缺的节点需先开讨论在宿主扩展，插件不注入任何自定义 UI |
+| 自绘 Canvas / 原生 View / 离线 WebView | **工具页走声明式，游戏/创意页可用离线沙箱 `webStage`**。工具页面应优先使用宿主 Compose 声明式节点（表单、图表、地图、日历、翻书等）；需要高自由度画布/物理/音效交互的页面可使用 schema v2 的 `webStage` 节点加载插件包内本地 HTML/CSS/JS（默认阻断外网与跨插件访问，通过 `window.LifeHub` JSBridge 通信），仍不允许直接注入自定义 Android View 或动态 dex/so |
 | 联网查数据 | 插件是独立 APK，技术上可自行声明 `INTERNET` 并在自己进程内联网；但**必须在 README 与索引 PR 中披露数据外发用途**（审核重点项），参考第一方地图插件选择完全离线 |
 | 后台任务（WorkManager 等） | 技术上可用（独立应用）；但发通知请走宿主设备服务 `notify`（能力授权 + 统一渠道），自行发通知会绕过授权语义，索引审核重点关注 |
 | 访问其他插件或宿主的数据 | **不可能**：按插件 ID 独立 SQLite + 能力代理强制隔离 |
@@ -112,12 +114,12 @@ manifest 声明：`pluginId`、名称、版本、`minHostVersion`、`pluginSdkVe
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "pageId": "home",
   "title": "插件模板",
   "nodes": [
     { "type": "title", "text": "你好，插件开发者", "level": 1 },
-    { "type": "text", "text": "宿主使用 Compose 渲染本页面，不执行任意 HTML 或脚本。" },
+    { "type": "text", "text": "宿主使用 Compose 渲染本页面，不执行任意远程 HTML 或脚本。" },
     { "type": "input", "id": "name", "label": "你的名字", "placeholder": "请输入" },
     { "type": "button", "label": "打招呼",
       "action": { "type": "host", "actionId": "com.lifehub.plugin.template.greet" } }

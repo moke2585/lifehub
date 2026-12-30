@@ -3,7 +3,7 @@
 一个“一切皆插件”的 Android 生活聚合宿主。宿主负责插件发现、能力授权、声明式页面渲染、私有存储、加密备份与插件市场；业务功能以独立插件仓库分发，宿主 APK 不内置业务插件。
 
 - 最低 Android 8.0（API 26），目标 API 36；Debug 额外支持 x86_64，Release 仅 `arm64-v8a`
-- 页面声明式：插件返回页面 JSON，宿主用 Jetpack Compose 渲染，不执行任意 HTML、脚本或动态 dex/so
+- 页面声明式 + 离线沙箱双轨渲染：工具页返回页面 JSON 由宿主 Jetpack Compose 渲染；游戏/创意页支持离线沙箱 `webStage`（仅加载插件包内本地资产，默认阻断外网与跨插件访问，不执行任意远程脚本或动态 dex/so）
 - 三种插件形态：内置声明式插件、`.lhplugin` 离线包、独立 APK 插件（headless provider）
 - 插件市场：从签名索引发现插件，应用内下载并安装 `.lhplugin` / APK，支持缓存、离线回退与签名者展示
 
@@ -14,7 +14,8 @@
 - 插件注册表：发现、启用、停用、卸载、重装、版本与 SDK 兼容检查
 - 能力代理：`ui.action`、`storage.private`、`device.camera`、`device.scan`、`notification.send`、`notification.schedule`、`calendar.write`、`network.lan` 在每次调用前校验声明、授权与插件状态
 - 设备服务：APK 插件可通过宿主调起系统相机、发送通知、写入日历与发起受控的局域网双人联机会话，权限与数据由宿主统一管理
-- 声明式渲染：标题、列表、表单、指标卡、柱状图、环图、行政区划地图、周期导航与空/错误态
+- 声明式与沉浸式渲染：标题、列表、表单、指标卡、柱状图、环图、行政区划地图、日历、3D 翻书阅读器（`bookReader`）、动效舞台（`motionBoard`）、离线沙箱沉浸舞台（`webStage`，支持 `256 KiB` 大载荷 `webPayload`、视口旋转/分屏防重载保活与 `backgroundHex` 无缝底色）
+- 专注与媒体宿主服务：多轨后台环境音/白噪音播放与用户自定义音频导入、强制专注防打扰（DND + 锁屏常亮）、可拖拽全局悬浮窗（支持插件按状态启停）
 - 存储隔离：每个插件独立 SQLite 数据库，集合/记录/载荷限额，无 SQL 透传
 - 加密备份：口令加密、插件数据快照、旧备份迁移与失败回滚
 - 插件市场：签名索引、ETag 缓存、离线快照、ZIP/APK 安装、SHA-256 与证书校验
@@ -28,11 +29,14 @@
 
 | 仓库 | 说明 |
 |---|---|
-| [lifehub](https://github.com/moke2585/lifehub) | 宿主、插件 SDK、构建与文档（本仓库） |
-| [lifehub-plugin-ledger](https://github.com/moke2585/lifehub-plugin-ledger) | 第一方插件仓库 |
-| [lifehub-plugin-memo](https://github.com/moke2585/lifehub-plugin-memo) | 第一方插件仓库 |
-| [lifehub-plugin-travel](https://github.com/moke2585/lifehub-plugin-travel) | 第一方插件仓库 |
-| [lifehub-plugin-lunasprout](https://github.com/moke2585/lifehub-plugin-lunasprout) | 第一方插件仓库 |
+| [lifehub](https://github.com/moke2585/lifehub) | 宿主、插件 SDK、本地测试审计工具链与文档（本仓库） |
+| [lifehub-plugin-ledger](https://github.com/moke2585/lifehub-plugin-ledger) | 第一方插件仓库（记账） |
+| [lifehub-plugin-memo](https://github.com/moke2585/lifehub-plugin-memo) | 第一方插件仓库（任务清单） |
+| [lifehub-plugin-travel](https://github.com/moke2585/lifehub-plugin-travel) | 第一方插件仓库（旅迹） |
+| [lifehub-plugin-lunasprout](https://github.com/moke2585/lifehub-plugin-lunasprout) | 第一方插件仓库（月芽） |
+| [lifehub-plugin-playfun](https://github.com/moke2585/lifehub-plugin-playfun) | 第一方插件仓库（玩趣 · 21 款小游戏合集） |
+| `lifehub-plugin-pomodoro` | 本地第一方插件仓库（番茄钟 · 专注与白噪音） |
+| `lifehub-plugin-mindtrace` | 本地第一方插件仓库（心迹手账） |
 | [lifehub-plugin-index](https://github.com/moke2585/lifehub-plugin-index) | 插件索引 `registry.json` 与签名 |
 
 插件仓库自 ADR-0016 起独立构建：宿主把 `plugin-api` / `plugin-runtime` / `plugin-testing` / `dev-harness` 作为 Maven 构件发布（版本 = `gradle.properties` 的 `lifehubSdkVersion`，渠道为 GitHub Pages Maven 仓库），插件仓库声明 `lifehubSdkVersion` 独立编译——Git 历史互不包含，构建互不依赖。业务插件不编译进宿主 APK，安装后由 APK provider 提供页面与数据。
@@ -65,8 +69,9 @@ $env:JAVA_HOME="C:\path\to\jdk-17"
 | `:app` | 宿主：Compose 主题、插件注册表、列表/详情/页面路由、市场、备份、错误页 |
 | `:plugin-api` | 插件 SDK 契约：manifest、描述符、action、页面数据、APK 协议、宿主设备服务协议、分片传输、备份快照 |
 | `:plugin-runtime` | `PluginModule` 契约、存储工具、`.lhplugin` 读取与验签、APK 分片存储 |
-| `:plugin-testing` | 插件单元测试使用的内存存储 |
+| `:plugin-testing` | 插件单元测试内存存储与 `PluginContractAuditor` 契约静态审计器 |
 | `:dev-harness` | 插件包校验与生命周期模拟工具 |
+| `tools/webstage-dev/` | 本地无头提效工具链：电脑端 WebStage 模拟器、三端多视口巡检、反 AI 味美术审计、物理 AI 平衡评估与真机热重载 |
 | Maven 构件 | `plugin-api` / `plugin-runtime` / `plugin-testing` / `dev-harness` 随宿主发布到 GitHub Pages Maven 仓库，供插件仓库独立构建（ADR-0016） |
 
 ## 插件运行时
@@ -181,6 +186,7 @@ CI：宿主 `.github/workflows/release.yml` 构建宿主 APK，并把插件 SDK 
 | [docs/privacy.md](docs/privacy.md) | 隐私、数据与能力说明 |
 | [docs/ai-plugin-tools.md](docs/ai-plugin-tools.md) | AI 插件工具契约：manifest 声明、授权、provider 协议与限额 |
 | [docs/plans/0013-ai-harness-plan.md](docs/plans/0013-ai-harness-plan.md) | AI Harness 实施计划与执行记录 |
+| [tools/webstage-dev/README.md](tools/webstage-dev/README.md) | 本地多层级提效、Compose JVM 渲染回归、美术审计与游戏难度评估工作流 |
 | [docs/release-checklist.md](docs/release-checklist.md) | 发布检查表与真机回归矩阵 |
 | [docs/decisions](docs/decisions/README.md) | 架构决策记录（ADR） |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 分支、提交规范与发布流程 |

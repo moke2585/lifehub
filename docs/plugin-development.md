@@ -1,8 +1,8 @@
 # 插件开发指南
 
-本文面向在 LifeHub 中开发插件的作者。插件页面由 manifest 与页面 schema 描述，宿主使用 Compose 渲染；不执行任意 HTML、脚本或动态 dex/so。插件可以是内置声明式模块、`.lhplugin` 离线包，或独立 headless APK。
+本文面向在 LifeHub 中开发插件的作者。工具页面由 manifest 与页面 schema 描述，宿主使用 Compose 渲染；游戏与创意交互页面可使用离线沙箱 `webStage` 节点加载插件包内本地 HTML/CSS/JS（默认阻断外网与跨插件访问，通过 `window.LifeHub` JSBridge 通信），宿主始终不执行任意远程脚本或动态 dex/so。插件可以是内置声明式模块、`.lhplugin` 离线包，或独立 headless APK。
 
-当前插件 SDK 为 **v1.0.0**，页面 schema 为 **v2**（宿主同时支持 v1 回退轨道），APK 插件协议为 **v2**。宿主只接受相同 SDK 主版本的插件；APK 协议宿主兼容 v1/v2。宿主 1.2.2 起为 APK 插件提供摄像头、通知与日历设备服务，见 [插件 API 参考第 9 节](api.md#9-宿主设备服务apk-插件)。
+当前插件 SDK 主版本为 **v1**（发布构件版本以宿主 `gradle.properties` 的 `lifehubSdkVersion` 为准，当前 `1.6.0`），页面 schema 为 **v2**（纯 v2 单轨，同时兼容 v1），APK 插件协议为 **v2**（兼容 v1）。宿主提供摄像头、通知、日历、扫码、文件分享、局域网联机（`network.lan`）、后台环境音、强制专注与悬浮窗等受控能力，见 [插件 API 参考第 9 节](api.md#9-宿主设备服务apk-插件) 与 [页面 schema v2](plugin-schema-v2.md)。本地自动化验证工具链（`PluginContractAuditor`、Compose JVM 渲染回归、WebStage 三端巡检、美术审计与难度评估）见 [tools/webstage-dev/README.md](../tools/webstage-dev/README.md)。
 
 ## 1. 选择插件形态
 
@@ -12,7 +12,7 @@
 | `.lhplugin` | 纯声明式、需要离线分发的插件 | ZIP：manifest + pages + 资源 + `manifest.sig` | 索引 + 文件下载 |
 | APK 插件 | 需要 Kotlin、SQLite、Android API 或宿主设备服务的插件 | 独立 application 模块 + `ContentProvider` | 独立 APK Release |
 
-第一方业务插件（记账、任务清单、旅迹、月芽）均以 APK 插件分发，不编译进宿主 APK。纯声明式模板无法凭空产生业务数据；需要动态数据的插件应使用 APK 形态或由宿主注册数据源。
+第一方业务插件（记账、任务清单、旅迹、月芽、玩趣、番茄钟、心迹手账）均以 APK 插件分发，不编译进宿主 APK。纯声明式模板无法凭空产生业务数据；需要动态数据的插件应使用 APK 形态或由宿主注册数据源。
 
 ## 2. 包结构
 

@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-LifeHub 是一个 Android 插件化生活聚合宿主（Kotlin + Jetpack Compose Material3）。宿主负责插件发现、能力授权、声明式页面渲染、私有存储、加密备份、插件市场与安全隔离；业务插件（记账、任务清单、旅迹、月芽、心迹手账、玩趣）由同级独立仓库以 headless APK 分发，宿主 APK 不内置业务插件。
+LifeHub 是一个 Android 插件化生活聚合宿主（Kotlin + Jetpack Compose Material3）。宿主负责插件发现、能力授权、声明式与离线沙箱页面渲染、私有存储、后台环境音/专注守护/悬浮窗服务、加密备份、插件市场与安全隔离；业务插件（记账、任务清单、旅迹、月芽、心迹手账、玩趣、番茄钟）由同级独立仓库以 headless APK 分发，宿主 APK 不内置业务插件。
 
 - 包名：Release `com.lifehub.app`，Debug `com.lifehub.app.debug`
 - minSdk 26，targetSdk/compileSdk 36；Release 仅 `arm64-v8a`
@@ -19,7 +19,8 @@ lifehub/                    本仓库：宿主、plugin-api、plugin-runtime、d
 ../lifehub-plugin-travel/   旅迹插件（共享库 + apk 模块）
 ../lifehub-plugin-lunasprout/ 月芽插件（共享库 + apk 模块）
 ../lifehub-plugin-mindtrace/ 心迹手账插件（共享库 + apk 模块）
-../lifehub-plugin-playfun/  玩趣小游戏合集插件（共享库 + apk 模块）
+../lifehub-plugin-playfun/  玩趣小游戏合集插件（21 款游戏，共享库 + apk 模块）
+../lifehub-plugin-pomodoro/ 番茄钟专注插件（星露谷田园风 + 白噪音/悬浮窗，共享库 + apk 模块）
 ../lifehub-plugin-index/    索引 registry.json 与签名
 ```
 
@@ -44,8 +45,9 @@ $env:JAVA_HOME="C:\path\to\jdk-17"
 | `:app` | 宿主 UI、注册表、市场、备份、页面渲染 |
 | `:plugin-api` | 插件契约、页面/数据模型、APK 协议、宿主设备服务协议、分片、备份快照 |
 | `:plugin-runtime` | `PluginModule`、存储工具、ZIP 读取/验签、`ApkTransferStore` |
-| `:plugin-testing` | 测试内存存储 |
+| `:plugin-testing` | 测试内存存储与 `PluginContractAuditor` 契约/限额静态审计器 |
 | `:dev-harness` | 插件包校验与生命周期模拟 |
+| `tools/webstage-dev/` | 本地 WebStage 模拟器、无头三端巡检（`audit.mjs`）、美术品质审计（`art-audit.mjs`）、JS 物理 AI 平衡评估（`balance-audit.mjs`）与真机热重载（`dev-device.ps1`） |
 | Maven 构件 | `plugin-api`/`plugin-runtime`/`plugin-testing`/`dev-harness` 随宿主发布（`lifehubSdkVersion`），插件仓库独立构建（ADR-0016） |
 
 ## 关键文件
@@ -57,8 +59,17 @@ $env:JAVA_HOME="C:\path\to\jdk-17"
 | `.../plugin/PluginActionDispatcher.kt` | action 授权与分发；APK 优先走 provider |
 | `.../plugin/PluginDataDispatcher.kt` | data 授权、分发与限额校验 |
 | `.../plugin/apk/ApkPluginPackageSource.kt` | APK 发现、provider 调用、分片合并、备份 |
-| `.../host/HostApiProvider.kt` | 宿主设备服务 provider：摄像头、通知、日历 |
+| `.../host/HostApiProvider.kt` | 宿主设备服务 provider：摄像头、通知、日历、分享文件、局域网联机 |
 | `.../host/HostCameraActivity.kt` | 系统相机中转与结果回传 |
+| `.../host/media/HostAmbientAudioService.kt` | 后台多轨白噪音/环境音播放与前台保活服务 |
+| `.../host/media/PluginUserMediaStore.kt` | 插件隔离的用户自定义音频导入存储 |
+| `.../host/focus/HostFocusGuard.kt` | 强制专注防打扰（DND 权限与专注守护） |
+| `.../host/overlay/HostOverlayManager.kt` | 系统悬浮窗管理与防误触/状态同步 |
+| `.../render/PluginWebStageView.kt` | 离线沙箱 `webStage` 渲染、`window.LifeHub` JSBridge、跨配置变更防重载复用与媒体/专注/悬浮窗桥接 |
+| `.../render/DebugWebStageHotReload.kt` | Debug 专用的本机 `127.0.0.1` WebStage 秒级热重载 |
+| `plugin-api/.../PluginDataValidator.kt` | 宿主与单测同源的数据限额校验器（含 `webPayload` 256 KiB 与 `fieldValues` 500 字符校验） |
+| `plugin-testing/.../PluginContractAuditor.kt` | 无头插件契约、资产存在性与宿主同源限额静态审计器 + Fixture 导出 |
+| `app/src/test/.../PluginPageJvmTestHarness.kt` | 原生 Compose 插件页 Robolectric JVM 像素渲染、真实 `art/` 挂载与语义树无障碍审计 |
 | `plugin-api/.../PluginHostProtocol.kt` | 宿主设备服务协议 v1 常量与请求模型 |
 | `.../plugin/apk/LedgerApkMigration.kt` | 记账旧库迁移 |
 | `.../plugin/apk/TravelApkMigration.kt` | 旅迹旧库迁移 |
@@ -113,6 +124,10 @@ $env:JAVA_HOME="C:\path\to\jdk-17"
 .\gradlew.bat :app:lintDebug
 .\gradlew.bat :dev-harness:validatePlugins
 ```
+
+本地无头可视化/体验回归工作流（详见 `tools/webstage-dev/README.md`）：
+- 原生 Compose 插件页 JVM 多视口 + 暗/浅色截图与无障碍审计：`.\gradlew.bat :app:testDebugUnitTest --tests "com.lifehub.app.render.LunaSproutJvmVisualAndBehaviorTest" --tests "com.lifehub.app.render.PluginPageJvmPreviewAndBehaviorTest"`
+- WebStage 三端自动巡检 / 美术品质审计 / JS 物理 AI 平衡评估：`node tools/webstage-dev/audit.mjs`、`art-audit.mjs`、`balance-audit.mjs`
 
 涉及插件协议/迁移/市场/备份的改动必须真机验证：
 

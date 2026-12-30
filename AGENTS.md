@@ -5,7 +5,7 @@
 ## 工作原则
 
 1. **最小改动**：只改与任务直接相关的文件；不顺手重构、不引入未要求的抽象。
-2. **不跨仓库混提交**：宿主、ledger、memo、travel、lunasprout、index 各自独立 Git 仓库，分别提交。
+2. **不跨仓库混提交**：宿主、ledger、memo、travel、lunasprout、playfun、pomodoro、mindtrace、index 各自独立目录/仓库，分别提交。
 3. **不提交生成物与密钥**：`build/`、`.gradle/`、`local.properties`、`*.jks`、`*.keystore`、签名口令一律不入库。
 4. **协议改动必须同步文档**：`plugin-api`、页面 schema、APK 协议、备份格式、索引格式变更时，更新 `docs/` 对应文档和插件 README。
 5. **数据优先安全**：任何迁移/备份改动都必须保证失败可回滚、旧库保留、不写入空快照。
@@ -32,12 +32,14 @@
 | 插件迁移 | 旧库迁移日志、数据条数、卸载重装 |
 | 市场安装 | 索引条目、SHA-256、签名、`PackageInstaller` 流程 |
 | 备份 | 导出/导入、旧备份桥接、失败回滚 |
-| 页面 schema | 插件仓库自检测试（dev-harness 构件）+ 真机渲染；宿主内置示例用 `:dev-harness:validatePlugins` |
+| 页面 schema / 原生渲染 | 插件仓库自检测试（`PluginContractAuditor` / `dev-harness`）+ `PluginPageJvmTestHarness` 多视口暗/浅色截图与无障碍审计 |
+| `webStage` 沉浸页与游戏 | `tools/webstage-dev/audit.mjs`（三端巡检）+ `art-audit.mjs`（反 AI 味与对比度审计）+ 玩法/AI 难度基准测试（`balance-audit.mjs` 等） |
+| 后台环境音 / 专注守护 / 悬浮窗 | 能力状态检查、退出/停用自动释放、真机后台保活与权限回退验证 |
 
 ## 禁止事项
 
-- 不要在宿主重新内置业务插件（记账/任务清单/旅迹/月芽）。
-- 不要恢复已删除的 `design.md`、`plan.md`、`plugin-market-plan.md` 等过程文档。
+- 不要在宿主重新内置业务插件（记账/任务清单/旅迹/月芽/玩趣/番茄钟）。
+- 视觉规范以工作区根目录 `../design.md` 为准（遵循高对比度、物理材质与反 AI 味原则）；不要在宿主仓库恢复已删除的历史过程文档（`plan.md`、`plugin-market-plan.md` 等）。
 - 不要让 `plugin-api` 依赖 Android API；Android 相关代码放 `plugin-runtime` 或插件 APK 模块。
 - 不要绕过能力代理直接读写插件数据。
 - 不要在日志中输出金额、任务内容、评论正文、备份口令。

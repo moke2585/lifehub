@@ -50,6 +50,7 @@
 | `motionBoard` | `sourceId`、`layout?`(`GRID`/`NORMALIZED`)、`rows?`(1–12，默认 4)、`cols?`(1–12，默认 4)、`aspectRatio?`(0.4–2.5)、`swipeUpAction?`、`swipeDownAction?`、`swipeLeftAction?`、`swipeRightAction?`、`itemAction?`、`cellAction?`、`dropAction?`、`gapDp?`(0–24，默认 8)、`showEmptyCells?`(默认 true) | 数据源驱动的通用动效舞台；稳定 `item.id` 驱动宿主本地补间动画与 60fps 自由/编组拖拽，不开放帧循环与任意色值 |
 | `qrCode` | `sourceId`、`sizeDp?`(96–320，默认 180) | 把数据源返回的 `PluginDataResult.qrCode` 文本在宿主本地渲染为黑白二维码（固定黑白以保证可扫描）；`payload` 为空或数据源错误时不渲染 |
 | `bookReader` | `sourceId`、`aspectRatio?`(0.45–1.6，默认 0.72)、`flipAction?`、`emptyTitle?`、`emptyMessage?`、`emptyActionLabel?`、`emptyAction?` | 数据源驱动的通用 3D 立体翻书阅读器；保留四周桌面背景、立体精装封面、纸张底纹、自由贴纸图层与跟手 3D 翻页动效，适用于手账本、游记画册、读书笔记与图鉴等场景 |
+| `webStage` | `sourceId`、`entryAsset`、`aspectRatio?`、`minHeightDp?`、`fillViewport?`、`backgroundHex?` | 离线沙箱沉浸舞台：加载插件包内本地 HTML/CSS/JS/Canvas/SVG/音图资产，通过 `window.LifeHub` JSBridge 与插件 Kotlin 后端通信；`backgroundHex`（`#RRGGBB`）用于消除首次加载与旋转切屏瞬间的白闪，配合宿主跨视口复用保活避免切换分栏或横竖屏时重载页面 |
 
 `calendar`、`actionButton` 与 `timePicker` 是 v1 原生节点（见 [plugin-schema-v1.md](plugin-schema-v1.md)），v1 与 v2 文档都可使用；`generate_v1_pages.py` 会把它们原样投影到 v1 页面，无需 `x-v1` 覆盖。
 
@@ -61,7 +62,7 @@
 | `recordList` / `cardList` | `loadMoreAction`、`loadMoreLabel` | 列表末尾的「加载更多」；宿主触发时附带 `offset` 参数（当前已展示条目数） |
 | `barChart` | `showStyleToggle` | 为 `true` 时在卡片标题右侧显示「柱状图 / 折线图」切换，默认柱状图；旧宿主忽略该字段，按柱状图渲染 |
 | `section` / `title` / `input` / `switch` / `chips` / `dateWheel` / `timePicker` | `help` | 可选的功能说明文本。宿主在标签旁显示浅色小问号，点击弹出浮层展示说明，避免在页面正文堆放长段说明；旧宿主忽略该字段 |
-| `PluginPageDocument` / `section` | `backgroundAsset` | 可选相对路径 PNG/WebP 材质底图（如木质书桌/书架纹理、手账纸面底纹），宿主安全加载并自适应浅/暗色柔和叠底 |
+| `PluginPageDocument` / `section` | `backgroundAsset` | 可选相对路径 PNG/WebP 材质底图（如木质书桌/书架纹理、手账纸面底纹），宿主安全加载并按主题亮度自适应浅/暗色柔和叠底遮罩（深色主题加深底膜以保障标题文字 WCAG 对比度） |
 | `topBarActions` | `icon: "savings"` | 顶栏图标支持新增 `savings`（存钱罐），顶栏总动作数上限提升至 6 个（含右下角浮动按钮） |
 
 ### 数据源条目的 v2 字段
@@ -178,6 +179,7 @@
 | 二维码内容 / 标题 / 说明长度 | 512 / 40 / 120 |
 | 翻书阅读器页数 / 单页贴纸数 / 正文长度 | 120 / 24 / 4000 |
 | 离线沙箱舞台 `webStage` 单文件上限 | 4 MiB（仅限当前插件包内安全相对路径） |
+| `PluginDataResult.webPayload` 大载荷上限 | 256 KiB UTF-8 JSON（专供 `webStage` 传输复杂状态，绕开 `fieldValues` 单字段 500 字符上限） |
 
 其余上限与 v1 相同，见 [plugin-schema-v1.md](plugin-schema-v1.md)。
 
@@ -187,9 +189,15 @@
 
 1. **工具轨（SDUI 声明式积木，当前主力）**：记账、备忘、经期、表单、设置与历史记录页继续使用 schema v2 声明式节点，秒开、低内存、全平台 Material 3 视觉统一。
 2. **沉浸轨（离线沙箱 `webStage`，已落地）**：
-   - 节点类型 `"webStage"`，通过 `entryAsset` 加载当前插件包内的本地 HTML/CSS/JS/Canvas/SVG/图片/音频；
-   - 宿主以 `https://plugin.lifehub.local/` 虚拟域名拦截映射插件资产，**默认阻断外网加载、禁止 `file://` 与跨插件访问**；
-   - 通过 `window.LifeHub` JSBridge 暴露 `callAction(actionId, params)`、`navigate(pageId, params)`、`haptic(style)`、`getData()` 与 `onData(cb)`（数据源刷新自动推送 `lifehub:data` 事件）；所有存储、权限审批与联机同步仍由插件 Kotlin 逻辑与宿主沙箱统一管控。
+   - 节点类型 `"webStage"`，通过 `entryAsset` 加载当前插件包内的本地 HTML/CSS/JS/Canvas/SVG/图片/音频，可选 `backgroundHex` 无缝匹配舞台底色；
+   - 宿主以 `https://plugin.lifehub.local/` 虚拟域名拦截映射插件资产（支持 HTTP `Range` 音频流），**默认阻断外网加载、禁止 `file://` 与跨插件访问**，并在横竖屏切换或宽屏分栏切换时跨容器复用同一 WebView 实例以避免重载白屏；
+   - 数据传输除 `fieldValues`（每字段上限 500 字符）外，新增 `PluginDataResult.webPayload`（上限 256 KiB UTF-8 JSON）供复杂游戏或交互应用传递完整快照；
+   - 通过 `window.LifeHub` JSBridge 暴露受控宿主能力：
+     - **核心通信**：`callAction(actionId, params)`、`callActionAsync(actionId, params)`（Promise 回调拿到执行结果）、`navigate(pageId, params)`、`getData()`、`onData(cb)`（监听 `lifehub:data`）、`getEnv()`（视口/主题/安全区）、`setBackIntercept(enabled)` / `onBackNotConsumed()`、`reportError(...)`、`haptic(style)`；
+     - **用户媒体与后台环境音**：`pickMedia(mimeType)`、`listMedia()`、`deleteMedia(id)`、`renameMedia(id, newName)`、`audioSetMix(mixJson)`、`audioPlayChime(kind)`、`timerSync(timerJson)`、`audioGetState()`；
+     - **专注守护与屏幕常亮**：`focusGetStatus()`、`focusRequestDndPermission()`、`focusSetStrictMode(enabled)`、`setKeepScreenOn(enabled)`；
+     - **全局悬浮窗**：`overlayGetStatus()`、`overlayRequestPermission()`、`overlayUpdate(specJson)`、`overlayHide()`；
+   - 所有存储、权限审批与联机同步仍由插件 Kotlin 逻辑与宿主沙箱统一管控；Debug 构建下支持 `tools/webstage-dev/dev-device.ps1` 通过 `127.0.0.1` 回环实现秒级热重载。
 3. **高性能原生轨（原生 Android `View` / `Canvas` 接口，预留方向）**：
    - 面向未来 60–120fps 重度游戏或专业画板场景，预留由插件提供标准 Android `View` / `SurfaceView`（**不直接暴露 `@Composable`**，以规避 Compose 编译器 ABI 强耦合崩溃风险）的扩展方向；按需引入时复用宿主现有权限与生命周期管理。
 
