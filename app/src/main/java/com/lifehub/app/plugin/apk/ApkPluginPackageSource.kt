@@ -170,9 +170,48 @@ class ApkPluginPackageSource(
         return json.toByteArray(Charsets.UTF_8).inputStream()
     }
 
+    @Volatile
+    private var lastPackageSnapshot: Set<String>? = null
+
     fun refresh() {
         handles = null
+        lastPackageSnapshot = null
         synchronized(assetManagers) { assetManagers.clear() }
+    }
+
+    /**
+     * 轻量检查已安装插件 APK 集合（包名 + 更新时间）是否变化。
+     * 仅在真正安装/卸载/更新插件时才清理缓存并返回 true，避免每次 onResume 全量重扫验签。
+     */
+    fun refreshIfPackagesChanged(): Boolean {
+        val current = queryInstalledPackageSnapshot()
+        val previous = lastPackageSnapshot
+        if (handles != null && previous != null && previous == current) {
+            return false
+        }
+        lastPackageSnapshot = current
+        if (handles == null) {
+            // 首次尚未发现时交给常规启动流程，避免冷启动双倍扫描。
+            return previous != null
+        }
+        handles = null
+        synchronized(assetManagers) { assetManagers.clear() }
+        return true
+    }
+
+    private fun queryInstalledPackageSnapshot(): Set<String> {
+        val intent = Intent(PluginApkProtocol.ACTION_DISCOVER)
+        val providers = runCatching {
+            packageManager.queryIntentContentProviders(intent, 0)
+        }.getOrDefault(emptyList())
+        return providers.mapNotNull { resolve ->
+            val pkg = resolve.providerInfo?.packageName ?: return@mapNotNull null
+            if (pkg == context.packageName) return@mapNotNull null
+            val updated = runCatching {
+                packageManager.getPackageInfo(pkg, 0).lastUpdateTime
+            }.getOrDefault(0L)
+            "$pkg@$updated"
+        }.toSet()
     }
 
     /**

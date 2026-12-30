@@ -30,7 +30,9 @@ import com.lifehub.app.ui.theme.LocalReduceMotion
 import com.lifehub.app.ui.theme.LocalThemePreferenceStore
 import com.lifehub.app.ui.theme.ThemeMode
 import com.lifehub.app.ui.theme.ThemePreferenceStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     /** 通知点击带来的待打开插件；Compose 侧消费后清空。 */
@@ -113,11 +115,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // 从系统卸载界面返回时，APK 插件可能已被移除，需要重新发现。
+        // 仅在系统已安装插件 APK 集合变化（安装/卸载/升级）时才重新发现，避免每次切回前台全量重扫。
         val app = application as LifeHubApplication
         lifecycleScope.launch {
-            app.apkPluginSource.refresh()
-            app.pluginRegistry.reload()
+            val changed = withContext(Dispatchers.IO) {
+                app.apkPluginSource.refreshIfPackagesChanged()
+            }
+            if (changed) {
+                app.pluginRegistry.reload()
+            }
         }
     }
 }

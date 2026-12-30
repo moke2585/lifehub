@@ -69,6 +69,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -1167,6 +1168,13 @@ private fun PluginPageHost(
     // 用窗口实际宽度判断宽屏，分屏/折叠屏旋转时也会即时生效。
     val windowWidth = LocalWindowInfo.current.containerSize.width
     val wideLayout = with(LocalDensity.current) { windowWidth.toDp() } >= 840.dp
+    // 宽屏切回竖屏时清理未播完的分栏收起状态，避免下次旋回横屏弹幽灵右栏。
+    LaunchedEffect(wideLayout) {
+        if (!wideLayout && paneClosing) {
+            paneClosing = false
+            closingPane = null
+        }
+    }
     val actionWithRevision: suspend (PluginActionRequest) -> PluginActionResult = { request ->
         val result = onAction(request)
         if (result is PluginActionResult.Refresh || result is PluginActionResult.Navigate) {
@@ -1239,6 +1247,32 @@ private fun PluginPageHost(
     val reduceMotion = LocalReduceMotion.current
     val pageTransition = pageStackTransition(navDirection, reduceMotion)
 
+    // 用 movableContentOf 保持根页面在单栏与双栏之间无缝迁移，避免其中的 WebView（番茄钟/玩趣等）被销毁重载。
+    val latestPlugin by rememberUpdatedState(plugin)
+    val latestLeave by rememberUpdatedState(leave)
+    val latestAction by rememberUpdatedState(actionWithRevision)
+    val latestNavigate by rememberUpdatedState(navigate)
+    val latestLoadData by rememberUpdatedState(onLoadData)
+    val rootPane = remember(plugin.pluginId, root.pageId, root.params) {
+        movableContentOf<Boolean, Boolean?, Int> { showBack, paneWideLayout, rev ->
+            PluginPagePane(
+                plugin = latestPlugin,
+                route = root,
+                showBackButton = showBack,
+                onBack = { latestLeave() },
+                onAction = { req -> latestAction(req) },
+                onNavigate = { targetPageId, params -> latestNavigate(targetPageId, params) },
+                onLoadData = { pageId, sourceId, params, offset ->
+                    latestLoadData(pageId, sourceId, params, offset)
+                },
+                scrollStates = scrollStates,
+                dataCache = pageDataCache,
+                wideLayout = paneWideLayout,
+                dataRevision = rev,
+            )
+        }
+    }
+
     if (split) {
         var splitAppeared by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { splitAppeared = true }
@@ -1281,19 +1315,7 @@ private fun PluginPageHost(
             val currentRange by rememberUpdatedState(dragRange)
             Row(modifier = Modifier.fillMaxSize()) {
                 Box(modifier = Modifier.weight(animatedRatio)) {
-                    PluginPagePane(
-                        plugin = plugin,
-                        route = root,
-                        showBackButton = false,
-                        onBack = leave,
-                        onAction = actionWithRevision,
-                        onNavigate = navigate,
-                        onLoadData = onLoadData,
-                        scrollStates = scrollStates,
-                        dataCache = pageDataCache,
-                        wideLayout = false,
-                        dataRevision = dataRevision,
-                    )
+                    rootPane(false, false, dataRevision)
                 }
                 Box(
                     modifier = Modifier
@@ -1396,19 +1418,23 @@ private fun PluginPageHost(
             contentKey = { "${it.pageId}#${it.params.hashCode()}" },
             label = "page-stack",
         ) { route ->
-            PluginPagePane(
-                plugin = plugin,
-                route = route,
-                showBackButton = true,
-                onBack = leave,
-                onAction = actionWithRevision,
-                onNavigate = navigate,
-                onLoadData = onLoadData,
-                scrollStates = scrollStates,
-                dataCache = pageDataCache,
-                wideLayout = null,
-                dataRevision = dataRevision,
-            )
+            if (route == root) {
+                rootPane(true, null, dataRevision)
+            } else {
+                PluginPagePane(
+                    plugin = plugin,
+                    route = route,
+                    showBackButton = true,
+                    onBack = leave,
+                    onAction = actionWithRevision,
+                    onNavigate = navigate,
+                    onLoadData = onLoadData,
+                    scrollStates = scrollStates,
+                    dataCache = pageDataCache,
+                    wideLayout = null,
+                    dataRevision = dataRevision,
+                )
+            }
         }
     }
 }

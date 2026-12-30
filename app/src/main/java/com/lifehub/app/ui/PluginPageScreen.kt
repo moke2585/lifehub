@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -405,7 +406,8 @@ fun PluginPageScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .statusBarsPadding()
-                        .navigationBarsPadding(),
+                        .navigationBarsPadding()
+                        .imePadding(),
                 ) {
                     key(initialParams) {
                         PluginPageRenderer(
@@ -483,7 +485,9 @@ fun PluginPageScreen(
                 }
             }
             // 右上角微信小程序风暗色毛玻璃悬浮胶囊（安全退路 + 顶栏动作，不破坏全屏沉浸感）。
+            // 分栏左屏若隐藏返回按钮且无额外顶栏动作，不渲染空胶囊残影。
             val extraActions = document.topBarActions.filter { it !== fabAction }
+            if (extraActions.isNotEmpty() || showBackButton) {
             Surface(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -541,6 +545,7 @@ fun PluginPageScreen(
                         }
                     }
                 }
+            }
             }
             SnackbarHost(
                 hostState = snackbarHostState,

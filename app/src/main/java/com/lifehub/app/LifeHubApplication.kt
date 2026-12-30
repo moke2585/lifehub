@@ -6,6 +6,7 @@ import com.lifehub.aiharness.LlmClient
 import com.lifehub.aiharness.PluginToolExecutor
 import com.lifehub.app.ai.AiAuditStore
 import com.lifehub.app.ai.AiConfirmationStore
+import com.lifehub.app.ai.AiConversationStore
 import com.lifehub.app.ai.AiModelCatalog
 import com.lifehub.app.ai.AiSecretStore
 import com.lifehub.app.ai.AiSettingsStore
@@ -21,6 +22,7 @@ import com.lifehub.app.ai.OpenAiCompatibleLlmClient
 import com.lifehub.app.ai.PluginToolExecutorImpl
 import com.lifehub.app.ai.RoutingLlmClient
 import com.lifehub.app.ai.SharedPreferencesAiConfirmationStore
+import com.lifehub.app.ai.SharedPreferencesAiConversationStore
 import com.lifehub.app.ai.SharedPreferencesAiToolGrantStore
 import com.lifehub.app.ai.SharedPreferencesAiPreferences
 import com.lifehub.app.backup.PluginBackupManager
@@ -29,7 +31,9 @@ import com.lifehub.app.capability.PluginCapabilityBroker
 import com.lifehub.app.capability.PluginCapabilityGrantStore
 import com.lifehub.app.capability.SharedPreferencesCapabilityGrantStore
 import com.lifehub.app.core.AppLog
+import com.lifehub.app.host.focus.HostFocusGuard
 import com.lifehub.app.host.lan.AndroidLanForegroundController
+import com.lifehub.app.host.overlay.HostOverlayManager
 import com.lifehub.app.host.lan.LanPluginEventInvoker
 import com.lifehub.app.host.lan.LanSessionManager
 import com.lifehub.app.host.schedule.PluginScheduleManager
@@ -411,7 +415,7 @@ class LifeHubApplication : Application() {
             invoke = { request -> apkPluginSource.callAiTool(request) },
             onRefresh = aiToolRefreshBus::publish,
             audit = { event ->
-                aiAuditStore.record(event)
+                // 审计入库统一由 AiConversationEngine 负责（含用户拒绝事件），这里仅写诊断日志避免双记。
                 AppLog.event(
                     AppLog.Category.PLUGIN,
                     "ai_tool_${if (event.success) "ok" else "fail"} " +
@@ -447,6 +451,13 @@ class LifeHubApplication : Application() {
                     allowInsecure = BuildConfig.DEBUG,
                 ),
             ),
+        )
+    }
+
+    /** 会话持久化存储：由宿主持有，确保设置页清空与聊天页恢复操作同一份存储。 */
+    val aiConversationStore: AiConversationStore by lazy {
+        SharedPreferencesAiConversationStore(
+            getSharedPreferences(AI_CONVERSATION_PREFERENCES, MODE_PRIVATE),
         )
     }
 
@@ -541,6 +552,10 @@ class LifeHubApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         AppLog.event(AppLog.Category.STARTUP, "application_created")
+        // 兜底恢复上次强制专注期间进程被杀残留的勿扰模式。
+        HostFocusGuard.recoverDndIfNeeded(this)
+        // 初始化宿主通用悬浮窗前后台感知。
+        HostOverlayManager.init(this)
         // 尽早发现插件，避免无 UI 进程（闹钟、宿主服务）因注册表未加载而拒单。
         migrationScope.launch {
             pluginRegistry.load()
@@ -566,6 +581,7 @@ class LifeHubApplication : Application() {
         const val AI_SETTINGS_PREFERENCES = "ai_settings"
         const val AI_SECRET_PREFERENCES = "ai_secrets"
         const val AI_CONFIRMATION_PREFERENCES = "ai_confirmations"
+        const val AI_CONVERSATION_PREFERENCES = "lifehub_ai_conversation"
         const val TAB_PREFERENCES = "plugin_tabs"
         const val HEALTH_PREFERENCES = "plugin_health"
         const val SIGNER_PREFERENCES = "plugin_signers"

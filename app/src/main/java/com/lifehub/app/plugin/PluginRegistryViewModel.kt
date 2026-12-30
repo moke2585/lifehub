@@ -5,6 +5,9 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lifehub.app.LifeHubApplication
+import com.lifehub.app.host.media.HostAmbientAudioManager
+import com.lifehub.app.host.media.PluginUserMediaStore
+import com.lifehub.app.host.overlay.HostOverlayManager
 import com.lifehub.app.plugin.apk.ApkLaunchBlock
 import com.lifehub.app.plugin.zip.PluginImportResult
 import com.lifehub.pluginapi.PluginActionRequest
@@ -215,6 +218,9 @@ class PluginRegistryViewModel(application: Application) : AndroidViewModel(appli
         aiToolGrants.revokeAll(pluginId)
         health.clear(pluginId)
         app.pluginArtRepository.invalidate(pluginId)
+        HostAmbientAudioManager.stopForPlugin(app, pluginId)
+        HostOverlayManager.hide(pluginId)
+        PluginUserMediaStore.clearPlugin(app, pluginId)
         if (descriptor.source == PluginSource.EXTERNAL_APK) {
             // APK 插件由系统包管理器卸载；卸载后市场刷新即可看到未安装。
             app.apkPluginSource.requestUninstall(pluginId)
@@ -238,6 +244,8 @@ class PluginRegistryViewModel(application: Application) : AndroidViewModel(appli
         val dataSchemaVersion = descriptor.manifest?.dataSchemaVersion ?: 1
         runCatching {
             app.pluginStorageFactory.forPlugin(pluginId, dataSchemaVersion).clear()
+            HostAmbientAudioManager.stopForPlugin(app, pluginId)
+            PluginUserMediaStore.clearPlugin(app, pluginId)
         }.fold(
             onSuccess = {
                 app.pluginArtRepository.invalidate(pluginId)

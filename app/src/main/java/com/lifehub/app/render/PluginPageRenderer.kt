@@ -80,6 +80,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -236,8 +237,11 @@ import kotlin.math.sqrt
 /** 页面已有周期导航时，指标卡不再重复显示同一个周期标签。 */
 private val LocalMetricPeriodLabel = compositionLocalOf { true }
 
-/** 宽屏单页布局：按钮不再拉满整行，表单控件保持可读宽度。 */
+/** 宽屏单页布局：独立成行的按钮不再拉满整行，表单控件保持可读宽度。 */
 private val LocalPluginWideLayout = compositionLocalOf { false }
+
+/** 当前节点是否位于 Row 等宽分栏内：行内按钮应填满各自栏宽以与同行/上下控件对齐。 */
+private val LocalPluginInsideRow = compositionLocalOf { false }
 
 /** 数据源重新加载入口，供空态、错误态的「重试」与局部刷新使用。 */
 internal val LocalPluginRefresh = compositionLocalOf<(PluginRefreshRequest) -> Unit> { {} }
@@ -346,8 +350,8 @@ fun PluginPageRenderer(
     val requiredPrefix = stringResource(R.string.renderer_required_missing_prefix)
     val invalidPrefix = stringResource(R.string.renderer_invalid_input_prefix)
     val scope = rememberCoroutineScope()
-    fun execute(action: PluginAction, params: Map<String, String>) {
-        when (action) {
+    suspend fun executeAction(action: PluginAction, params: Map<String, String>): PluginActionResult {
+        return when (action) {
             is PluginAction.Host -> {
                 val request = PluginActionRequest(
                     pluginId = pluginId,
@@ -355,51 +359,59 @@ fun PluginPageRenderer(
                     actionId = action.actionId,
                     params = action.params + params,
                 )
-                scope.launch {
-                    when (val result = onAction(request)) {
-                        is PluginActionResult.ShowMessage ->
-                            onShowMessage(result.message, null, null)
-                        is PluginActionResult.Failure ->
-                            onShowMessage(result.message, null, null)
-                        is PluginActionResult.Navigate -> onNavigate(result.pageId, result.params)
-                        is PluginActionResult.ExportImage -> {
-                            val savedPath = onExportImage(result.fileName, result.pngBytes)
-                            onShowMessage(
-                                savedPath?.let { "已保存到相册：$it" } ?: "导出失败，请稍后重试",
-                                null,
-                                null,
-                            )
-                        }
-                        is PluginActionResult.Refresh -> {
-                            result.clearInputIds.forEach { inputId ->
-                                inputValues[inputId] = ""
-                            }
-                            result.message?.let { message ->
-                                onShowMessage(
-                                    message,
-                                    result.undoLabel,
-                                    result.undoAction?.let { undo ->
-                                        { execute(undo, initialParams) }
-                                    },
-                                )
-                            }
-                            onRefresh(
-                                PluginRefreshRequest(
-                                    sourceIds = result.sourceIds,
-                                    append = result.append,
-                                ),
-                            )
-                        }
-
-                        is PluginActionResult.RequestQrScan -> Unit
-
-                        PluginActionResult.Success -> Unit
+                val result = onAction(request)
+                when (result) {
+                    is PluginActionResult.ShowMessage ->
+                        onShowMessage(result.message, null, null)
+                    is PluginActionResult.Failure ->
+                        onShowMessage(result.message, null, null)
+                    is PluginActionResult.Navigate -> onNavigate(result.pageId, result.params)
+                    is PluginActionResult.ExportImage -> {
+                        val savedPath = onExportImage(result.fileName, result.pngBytes)
+                        onShowMessage(
+                            savedPath?.let { "已保存到相册：$it" } ?: "导出失败，请稍后重试",
+                            null,
+                            null,
+                        )
                     }
+                    is PluginActionResult.Refresh -> {
+                        result.clearInputIds.forEach { inputId ->
+                            inputValues[inputId] = ""
+                        }
+                        result.message?.takeIf { it.isNotBlank() }?.let { message ->
+                            onShowMessage(
+                                message,
+                                result.undoLabel,
+                                result.undoAction?.let { undo ->
+                                    { scope.launch { executeAction(undo, initialParams) } }
+                                },
+                            )
+                        }
+                        onRefresh(
+                            PluginRefreshRequest(
+                                sourceIds = result.sourceIds,
+                                append = result.append,
+                            ),
+                        )
+                    }
+
+                    is PluginActionResult.RequestQrScan -> Unit
+
+                    PluginActionResult.Success -> Unit
                 }
+                result
             }
 
-            is PluginAction.Navigate -> onNavigate(action.pageId, action.params + params)
+            is PluginAction.Navigate -> {
+                val merged = action.params + params
+                onNavigate(action.pageId, merged)
+                PluginActionResult.Navigate(action.pageId, merged)
+            }
         }
+    }
+
+    fun execute(action: PluginAction, params: Map<String, String>) {
+        scope.launch { executeAction(action, params) }
     }
 
     fun trigger(action: PluginAction, extraParams: Map<String, String> = emptyMap()) {
@@ -511,6 +523,7 @@ fun PluginPageRenderer(
             pageData = pageData,
             onTrigger = { action -> trigger(action) },
             onRegionTrigger = ::trigger,
+            onWebStageTrigger = ::executeAction,
             onRowTrigger = ::triggerExact,
             onCarryTrigger = ::triggerCarry,
             onLoadMore = ::triggerLoadMore,
@@ -613,6 +626,7 @@ private fun RenderNode(
     pageData: Map<String, PluginDataResult>,
     onTrigger: (PluginAction) -> Unit,
     onRegionTrigger: (PluginAction, Map<String, String>) -> Unit,
+    onWebStageTrigger: suspend (PluginAction, Map<String, String>) -> PluginActionResult,
     onRowTrigger: (PluginAction) -> Unit,
     onCarryTrigger: (PluginAction) -> Unit,
     onLoadMore: (PluginAction, Int) -> Unit,
@@ -626,6 +640,7 @@ private fun RenderNode(
                 pageData,
                 onTrigger,
                 onRegionTrigger,
+                onWebStageTrigger,
                 onRowTrigger,
                 onCarryTrigger,
                 onLoadMore,
@@ -675,8 +690,8 @@ private fun RenderNode(
         is PluginNode.Button -> {
             val interactionSource = remember { MutableInteractionSource() }
             val pressScale = rememberPressScale(interactionSource, node.enabled)
-            // 宽屏下按钮按内容宽度左对齐，窄屏仍然拉满，方便单手点击。
-            val buttonModifier = if (LocalPluginWideLayout.current) {
+            // 宽屏下独立按钮按内容宽度左对齐，窄屏或 Row 等宽分栏内拉满以保持对齐。
+            val buttonModifier = if (LocalPluginWideLayout.current && !LocalPluginInsideRow.current) {
                 Modifier.widthIn(min = 200.dp, max = 360.dp)
             } else {
                 Modifier.fillMaxWidth()
@@ -860,24 +875,27 @@ private fun RenderNode(
             },
         )
 
-        is PluginNode.Row -> Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            node.children.forEach { child ->
-                Box(modifier = Modifier.weight(1f)) {
-                    RenderNode(
-                        child,
-                        inputValues,
-                        inputErrors,
-                        pageData,
-                        onTrigger,
-                        onRegionTrigger,
-                        onRowTrigger,
-                        onCarryTrigger,
-                        onLoadMore,
-                    )
+        is PluginNode.Row -> CompositionLocalProvider(LocalPluginInsideRow provides true) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.md),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                node.children.forEach { child ->
+                    Box(modifier = Modifier.weight(1f)) {
+                        RenderNode(
+                            child,
+                            inputValues,
+                            inputErrors,
+                            pageData,
+                            onTrigger,
+                            onRegionTrigger,
+                            onWebStageTrigger,
+                            onRowTrigger,
+                            onCarryTrigger,
+                            onLoadMore,
+                        )
+                    }
                 }
             }
         }
@@ -947,7 +965,7 @@ private fun RenderNode(
         is PluginNode.WebStage -> PluginWebStageView(
             node = node,
             data = node.sourceId?.let { pageData[it] },
-            onRegionTrigger = onRegionTrigger,
+            onRegionTrigger = onWebStageTrigger,
         )
 
         is PluginNode.ActionButton -> PluginActionButtonView(
@@ -1995,7 +2013,7 @@ private fun PluginActionButtonView(
     val enabled = primary != null
     val interactionSource = remember { MutableInteractionSource() }
     val pressScale = rememberPressScale(interactionSource, enabled)
-    val buttonModifier = if (LocalPluginWideLayout.current) {
+    val buttonModifier = if (LocalPluginWideLayout.current && !LocalPluginInsideRow.current) {
         Modifier.widthIn(min = 200.dp, max = 360.dp)
     } else {
         Modifier.fillMaxWidth()
@@ -3579,14 +3597,46 @@ private fun PluginDatePickerField(
             ?: if (value.isBlank() && node.defaultToday) LocalDate.now() else null
     }
     var showDialog by remember { mutableStateOf(false) }
-    OutlinedButton(
-        onClick = { showDialog = true },
-        modifier = Modifier.fillMaxWidth(),
+    val displayText = date?.format(formatter).orEmpty()
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button) { showDialog = true },
     ) {
-        Text(
-            text = date?.format(formatter) ?: node.placeholder,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        OutlinedTextField(
+            value = displayText,
+            onValueChange = {},
+            modifier = Modifier.fillMaxWidth(),
+            enabled = false,
+            readOnly = true,
+            label = node.placeholder
+                .takeIf { it.isNotBlank() }
+                ?.let { hint ->
+                    {
+                        Text(
+                            text = hint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                },
+            trailingIcon = {
+                Icon(
+                    painter = painterResource(R.drawable.ic_arrow_down),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            singleLine = true,
+            shape = MaterialTheme.shapes.medium,
+            textStyle = MaterialTheme.typography.bodyLarge,
+            colors = OutlinedTextFieldDefaults.colors(
+                disabledTextColor = MaterialTheme.colorScheme.onSurface,
+                disabledBorderColor = MaterialTheme.colorScheme.outline,
+                disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                disabledPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                disabledTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
         )
     }
     if (showDialog) {
