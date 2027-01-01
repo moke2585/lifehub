@@ -691,8 +691,9 @@ private fun RenderNode(
         is PluginNode.Button -> {
             val interactionSource = remember { MutableInteractionSource() }
             val pressScale = rememberPressScale(interactionSource, node.enabled)
+            val insideRow = LocalPluginInsideRow.current
             // 宽屏下独立按钮按内容宽度左对齐，窄屏或 Row 等宽分栏内拉满以保持对齐。
-            val buttonModifier = if (LocalPluginWideLayout.current && !LocalPluginInsideRow.current) {
+            val buttonModifier = if (LocalPluginWideLayout.current && !insideRow) {
                 Modifier.widthIn(min = 200.dp, max = 360.dp)
             } else {
                 Modifier.fillMaxWidth()
@@ -700,14 +701,26 @@ private fun RenderNode(
                 scaleX = pressScale
                 scaleY = pressScale
             }
+            // Row 内并排按钮收紧水平内边距，避免手机端“保存并再记一笔”“我借出/我借入/我垫付”被挤换行或裁切。
+            val contentPadding = if (insideRow) {
+                PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+            } else {
+                androidx.compose.material3.ButtonDefaults.ContentPadding
+            }
             if (node.emphasis == PluginButtonEmphasis.SECONDARY) {
                 FilledTonalButton(
                     onClick = { onTrigger(node.action) },
                     modifier = buttonModifier,
                     enabled = node.enabled,
                     interactionSource = interactionSource,
+                    contentPadding = contentPadding,
                 ) {
-                    Text(node.label)
+                    Text(
+                        text = node.label,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             } else {
                 LifeHubPrimaryButton(
@@ -715,8 +728,14 @@ private fun RenderNode(
                     modifier = buttonModifier,
                     enabled = node.enabled,
                     interactionSource = interactionSource,
+                    contentPadding = contentPadding,
                 ) {
-                    Text(node.label)
+                    Text(
+                        text = node.label,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
@@ -1206,10 +1225,10 @@ private fun PluginMetricsView(data: PluginDataResult?) {
             )
             if (rest.isNotEmpty()) {
                 BoxWithConstraints {
-                    // 窄栏（平板 38% 分栏）放不下三枚金额卡时自动折成两枚一行，避免数值被截断；
+                    // 窄栏（手机或平板 38% 分栏）保证每枚指标卡至少 124dp 宽，避免 “-¥1528.90” 被裁成省略号；
                     // 宽屏下单枚指标不无限拉伸，保持紧凑的卡片节奏。
                     val gap = LifeHubSpacing.sm
-                    val perRow = minOf(rest.size, (maxWidth / 104.dp).toInt().coerceAtLeast(1))
+                    val perRow = minOf(rest.size, (maxWidth / 124.dp).toInt().coerceAtLeast(1))
                     val tileWidth = minOf(
                         220.dp,
                         (maxWidth - gap * (perRow - 1).toFloat()) / perRow.toFloat(),
@@ -2019,13 +2038,19 @@ private fun PluginActionButtonView(
     val enabled = primary != null
     val interactionSource = remember { MutableInteractionSource() }
     val pressScale = rememberPressScale(interactionSource, enabled)
-    val buttonModifier = if (LocalPluginWideLayout.current && !LocalPluginInsideRow.current) {
+    val insideRow = LocalPluginInsideRow.current
+    val buttonModifier = if (LocalPluginWideLayout.current && !insideRow) {
         Modifier.widthIn(min = 200.dp, max = 360.dp)
     } else {
         Modifier.fillMaxWidth()
     }.graphicsLayer {
         scaleX = pressScale
         scaleY = pressScale
+    }
+    val contentPadding = if (insideRow) {
+        PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+    } else {
+        androidx.compose.material3.ButtonDefaults.ContentPadding
     }
     val onClick = {
         val action = primary?.action
@@ -2037,8 +2062,14 @@ private fun PluginActionButtonView(
             modifier = buttonModifier,
             enabled = enabled,
             interactionSource = interactionSource,
+            contentPadding = contentPadding,
         ) {
-            Text(label)
+            Text(
+                text = label,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     } else {
         LifeHubPrimaryButton(
@@ -2046,8 +2077,14 @@ private fun PluginActionButtonView(
             modifier = buttonModifier,
             enabled = enabled,
             interactionSource = interactionSource,
+            contentPadding = contentPadding,
         ) {
-            Text(label)
+            Text(
+                text = label,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -2741,18 +2778,27 @@ private fun PluginDonutChartView(
                             startAngle += sweep
                         }
                     }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
                         Text(
                             text = stringResource(R.string.renderer_chart_total),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
                         )
+                        val totalStyle = when {
+                            total.length >= 10 -> MaterialTheme.typography.titleSmall
+                            total.length >= 7 -> MaterialTheme.typography.titleMedium
+                            else -> MaterialTheme.typography.headlineSmall
+                        }
                         Text(
                             text = total,
-                            style = MaterialTheme.typography.headlineSmall.merge(
-                                LifeHubType.tabularNumbers,
-                            ),
+                            style = totalStyle.merge(LifeHubType.tabularNumbers),
                             fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -3070,6 +3116,8 @@ private fun GeoMapCanvas(
                         translate(mapOffset.x, mapOffset.y)
                         scale(mapScale, mapScale, pivot = Offset.Zero)
                     }) {
+                        // 缩放时按当前倍率反比补偿描边宽度，防止放大 3×–4× 后省市界线变粗盖住小区县。
+                        val invScale = 1f / mapScale.coerceAtLeast(1f)
                         geometry.shapes.forEach { shape ->
                             val region = shape.region
                             if (region.level != PluginGeoLevel.PROVINCE && region.name.isNotBlank()) {
@@ -3086,7 +3134,7 @@ private fun GeoMapCanvas(
                                     path = shape.path,
                                     color = if (region.lit) litColor else thinLineColor,
                                     style = Stroke(
-                                        width = if (region.lit) 1.2f.dp.toPx() else 0.7f.dp.toPx(),
+                                        width = (if (region.lit) 1.2f else 0.7f).dp.toPx() * invScale,
                                     ),
                                 )
                             }
@@ -3096,7 +3144,7 @@ private fun GeoMapCanvas(
                                 drawPath(
                                     path = shape.path,
                                     color = provinceLineColor,
-                                    style = Stroke(width = 1.8f.dp.toPx()),
+                                    style = Stroke(width = 1.8f.dp.toPx() * invScale),
                                 )
                             }
                         }
@@ -3168,7 +3216,7 @@ private fun GeoMapCanvas(
     }
 }
 
-/** 地图外的倍率滑块：不遮挡地图内容，也避免与放大后的标签重叠。 */
+/** 地图外的平滑倍率滑块与快捷微调按钮：不遮挡地图内容，单手也可精细放大。 */
 @Composable
 private fun GeoMapZoomSlider(
     scale: Float,
@@ -3179,27 +3227,46 @@ private fun GeoMapZoomSlider(
             .fillMaxWidth()
             .semantics { contentDescription = "地图缩放倍率" },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs),
     ) {
-        Text(
-            text = "缩放",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        TextButton(
+            onClick = { onScaleChange((scale - 0.5f).coerceAtLeast(1f)) },
+            enabled = scale > 1.01f,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.widthIn(min = 40.dp),
+        ) {
+            Text(
+                text = "−",
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
         Slider(
             value = scale,
             onValueChange = onScaleChange,
             valueRange = 1f..4f,
-            steps = 5,
             modifier = Modifier.weight(1f),
         )
+        TextButton(
+            onClick = { onScaleChange((scale + 0.5f).coerceAtMost(4f)) },
+            enabled = scale < 3.99f,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.widthIn(min = 40.dp),
+        ) {
+            Text(
+                text = "+",
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
         Text(
             text = String.format(Locale.US, "%.1f×", scale),
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.merge(LifeHubType.tabularNumbers),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (scale > 1.01f) {
-            TextButton(onClick = { onScaleChange(1f) }) {
+            TextButton(
+                onClick = { onScaleChange(1f) },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            ) {
                 Text("复位")
             }
         }
@@ -3218,6 +3285,21 @@ private fun GeoMapLegend(map: PluginGeoMapData) {
         horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.86f), CircleShape),
+            )
+            Text(
+                text = "已点亮",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         if (hasProvince) {
             GeoMapLegendItem(
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.95f),
@@ -3319,9 +3401,13 @@ private class GeoGeometry(
         if (widthPx <= 0f || heightPx <= 0f) return null
         val nx = position.x / widthPx
         val ny = position.y / heightPx
-        interactiveShapes.asReversed().firstOrNull { shape ->
-            shape.bounds.contains(position) && pointInRings(shape.region.rings, nx, ny)
-        }?.let { return it.region }
+        // 多个嵌套/相邻区域同时命中时优先选外接框最小的目标（如被河北包围的北京/天津或城中区）。
+        interactiveShapes
+            .filter { shape ->
+                shape.bounds.contains(position) && pointInRings(shape.region.rings, nx, ny)
+            }
+            .minByOrNull { shape -> shape.bounds.width * shape.bounds.height }
+            ?.let { return it.region }
 
         // 小区域或岛屿难以精确点中时，选择最近的区域中心。
         var nearest: GeoShape? = null
@@ -3573,18 +3659,28 @@ private fun PluginSegmented(
     selected: String,
     onSelect: (String) -> Unit,
 ) {
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        node.options.forEachIndexed { index, option ->
-            SegmentedButton(
-                selected = selected == option.value,
-                onClick = { onSelect(option.value) },
-                shape = SegmentedButtonDefaults.itemShape(index, node.options.size),
-            ) {
-                Text(
-                    text = option.label,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val optionCount = node.options.size.coerceAtLeast(1)
+        // 手机端窄分段按钮（例如 Row 内“支出/收入”或三选项“用存款消费”）隐藏勾选图标并收紧内边距，避免文字被挤成省略号。
+        val compact = maxWidth / optionCount < 116.dp
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            node.options.forEachIndexed { index, option ->
+                SegmentedButton(
+                    selected = selected == option.value,
+                    onClick = { onSelect(option.value) },
+                    shape = SegmentedButtonDefaults.itemShape(index, node.options.size),
+                    icon = if (compact) {
+                        {}
+                    } else {
+                        { SegmentedButtonDefaults.Icon(selected == option.value) }
+                    },
+                ) {
+                    Text(
+                        text = option.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
@@ -4347,6 +4443,7 @@ private fun RoomyRecordList(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RecordRowContent(
     item: PluginDataItem,
@@ -4386,16 +4483,12 @@ private fun RecordRowContent(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    Row(
+    val stackActionsBelow = extraActions.isNotEmpty() &&
+        (!LocalPluginWideLayout.current || extraActions.size >= 2 || item.trailing.isNotBlank())
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(
-                min = if (item.roomy) {
-                    LifeHubSizes.listRowTriple
-                } else {
-                    LifeHubSizes.listRowDouble
-                },
-            )
             .then(
                 if (rowClickAction != null) {
                     Modifier.clickable { onTrigger(rowClickAction) }
@@ -4407,8 +4500,19 @@ private fun RecordRowContent(
                 horizontal = LifeHubSpacing.lg,
                 vertical = if (item.roomy) LifeHubSpacing.lg else LifeHubSpacing.md,
             ),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(
+                    min = if (item.roomy) {
+                        LifeHubSizes.listRowTriple
+                    } else {
+                        LifeHubSizes.listRowDouble
+                    },
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
         val leadingArt = rememberPluginAssetBitmap(item.leadingArtAsset, isBoard = false)
         if (leadingArt != null) {
             Box(
@@ -4516,23 +4620,28 @@ private fun RecordRowContent(
             }
         }
         if (item.trailing.isNotBlank()) {
+            Spacer(modifier = Modifier.width(LifeHubSpacing.sm))
             Text(
                 text = item.trailing,
                 style = MaterialTheme.typography.titleMedium.merge(LifeHubType.amount),
                 fontWeight = FontWeight.SemiBold,
                 color = trailingColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        extraActions.forEach { itemAction ->
-            TextButton(
-                onClick = { onTrigger(itemAction.action) },
-                contentPadding = PaddingValues(horizontal = LifeHubSpacing.sm),
-            ) {
-                Text(
-                    text = itemAction.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+        if (!stackActionsBelow) {
+            extraActions.forEach { itemAction ->
+                TextButton(
+                    onClick = { onTrigger(itemAction.action) },
+                    contentPadding = PaddingValues(horizontal = LifeHubSpacing.sm),
+                ) {
+                    Text(
+                        text = itemAction.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
         }
         if (item.actionsInMenu && item.actions.isNotEmpty()) {
@@ -4555,6 +4664,31 @@ private fun RecordRowContent(
                                 menuExpanded = false
                                 onTrigger(itemAction.action)
                             },
+                        )
+                    }
+                }
+            }
+        }
+        }
+        if (stackActionsBelow) {
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = LifeHubSpacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(LifeHubSpacing.xs, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(LifeHubSpacing.xxs),
+            ) {
+                extraActions.forEach { itemAction ->
+                    TextButton(
+                        onClick = { onTrigger(itemAction.action) },
+                        contentPadding = PaddingValues(horizontal = LifeHubSpacing.sm, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = itemAction.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

@@ -9,6 +9,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 
 /**
  * 宿主统一顶栏：Material 3 surfaceContainer 表面，无分割线；
@@ -49,5 +50,6 @@ fun LifeHubTopBarTitle(text: String, modifier: Modifier = Modifier) {
         modifier = modifier,
         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
     )
 }

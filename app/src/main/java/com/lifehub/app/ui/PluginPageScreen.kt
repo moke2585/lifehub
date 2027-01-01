@@ -36,6 +36,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -334,12 +336,10 @@ fun PluginPageScreen(
 
     // 顶栏高度固定，标题下的插件名会被裁切，此时只保留页面标题。
     val fontScale = LocalDensity.current.fontScale
-    val isWideLayout = wideLayout ?: run {
-        val width = with(LocalDensity.current) {
-            LocalWindowInfo.current.containerSize.width.toDp()
-        }
-        width >= 840.dp
+    val windowWidthDp = with(LocalDensity.current) {
+        LocalWindowInfo.current.containerSize.width.toDp()
     }
+    val isWideLayout = wideLayout ?: (windowWidthDp >= 840.dp)
     // 主创建动作提升为 FAB：平板上顶栏图标离内容太远，拇指与手写笔都更难触达。
     val fabAction = remember(document) {
         document.topBarActions.firstOrNull { it.icon == PluginTopBarIcons.ADD }
@@ -590,6 +590,8 @@ fun PluginPageScreen(
                                 text = plugin.displayName,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -605,26 +607,77 @@ fun PluginPageScreen(
                     }
                 },
                 actions = {
-                    document.topBarActions
-                        .filter { it !== fabAction }
-                        .forEach { topAction ->
-                            val iconRes = topBarIconRes(topAction.icon) ?: return@forEach
-                            IconButton(
-                                onClick = {
-                                    if (topAction.action.confirmDialog() != null) {
-                                        pendingTopBarAction = topAction
-                                    } else {
-                                        runTopBarAction(topAction)
-                                    }
-                                },
-                            ) {
+                    val nonFabActions = document.topBarActions.filter { it !== fabAction }
+                    // 手机窄屏顶栏动作超过 3 个时会把左侧标题挤成单字省略号（如“日…”），
+                    // 此时仅保留前 2 个高频直达图标，其余收纳到带文字标签的“更多”菜单中。
+                    val collapseOverflow = windowWidthDp < 600.dp && nonFabActions.size > 3
+                    val visibleActions = if (collapseOverflow) nonFabActions.take(2) else nonFabActions
+                    val overflowActions = if (collapseOverflow) nonFabActions.drop(2) else emptyList()
+                    var overflowExpanded by remember(document.pageId) { mutableStateOf(false) }
+
+                    visibleActions.forEach { topAction ->
+                        val iconRes = topBarIconRes(topAction.icon) ?: return@forEach
+                        IconButton(
+                            onClick = {
+                                if (topAction.action.confirmDialog() != null) {
+                                    pendingTopBarAction = topAction
+                                } else {
+                                    runTopBarAction(topAction)
+                                }
+                            },
+                        ) {
+                            Icon(
+                                painter = painterResource(iconRes),
+                                contentDescription = topAction.contentDescription,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (overflowActions.isNotEmpty()) {
+                        Box {
+                            IconButton(onClick = { overflowExpanded = true }) {
                                 Icon(
-                                    painter = painterResource(iconRes),
-                                    contentDescription = topAction.contentDescription,
+                                    painter = painterResource(R.drawable.ic_more_vert),
+                                    contentDescription = "更多功能",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                            DropdownMenu(
+                                expanded = overflowExpanded,
+                                onDismissRequest = { overflowExpanded = false },
+                            ) {
+                                overflowActions.forEach { topAction ->
+                                    val iconRes = topBarIconRes(topAction.icon)
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = topAction.contentDescription.ifBlank { topAction.icon },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                        leadingIcon = iconRes?.let { res ->
+                                            {
+                                                Icon(
+                                                    painter = painterResource(res),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            overflowExpanded = false
+                                            if (topAction.action.confirmDialog() != null) {
+                                                pendingTopBarAction = topAction
+                                            } else {
+                                                runTopBarAction(topAction)
+                                            }
+                                        },
+                                    )
+                                }
+                            }
                         }
+                    }
                 },
             )
         },
