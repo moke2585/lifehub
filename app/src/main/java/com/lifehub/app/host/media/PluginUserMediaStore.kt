@@ -20,7 +20,7 @@ object PluginUserMediaStore {
     private const val ROOT_DIR = "plugin_user_media"
     private const val INDEX_FILE = "index.json"
     private const val MAX_FILE_BYTES = 40L * 1024L * 1024L
-    private const val MAX_ITEMS_PER_PLUGIN = 32
+    private const val MAX_ITEMS_PER_PLUGIN = 64
 
     private val json = Json {
         encodeDefaults = true
@@ -66,15 +66,17 @@ object PluginUserMediaStore {
         synchronized(lock) {
             val count = readIndexLocked(dir).count { File(dir, it.fileName).isFile }
             if (count >= MAX_ITEMS_PER_PLUGIN) {
-                error("最多可导入 $MAX_ITEMS_PER_PLUGIN 个本地音频，请先删除不常用的音频")
+                error("最多可导入 $MAX_ITEMS_PER_PLUGIN 个本地媒体文件，请先清理不常用的素材")
             }
         }
 
         val resolver = context.contentResolver
-        val mimeType = resolver.getType(uri).orEmpty().ifBlank { "audio/mpeg" }
-        val rawName = queryDisplayName(context, uri).ifBlank { "自定义音频" }
+        val mimeType = resolver.getType(uri).orEmpty().ifBlank { "application/octet-stream" }
+        val isImage = mimeType.startsWith("image/", ignoreCase = true)
+        val defaultName = if (isImage) "自定义图片" else "自定义音频"
+        val rawName = queryDisplayName(context, uri).ifBlank { defaultName }
         val ext = guessExtension(rawName, mimeType)
-        val cleanName = rawName.substringBeforeLast('.').trim().ifBlank { "自定义音频" }.take(36)
+        val cleanName = rawName.substringBeforeLast('.').trim().ifBlank { defaultName }.take(36)
         val id = UUID.randomUUID().toString().replace("-", "").take(12)
         val fileName = "$id.$ext"
         val tempFile = File(dir, ".$id.tmp")
@@ -92,21 +94,21 @@ object PluginUserMediaStore {
                         if (read <= 0) break
                         copied += read
                         if (copied > MAX_FILE_BYTES) {
-                            error("音频文件过大（最大支持 40MB）")
+                            error("文件过大（最大支持 40MB）")
                         }
                         output.write(buf, 0, read)
                     }
                 }
-            } ?: error("无法读取所选音频文件")
+            } ?: error("无法读取所选本地文件")
 
             if (copied <= 0L) {
-                error("所选音频文件为空")
+                error("所选文件为空")
             }
 
             synchronized(lock) {
                 val existing = readIndexLocked(dir).filter { File(dir, it.fileName).isFile }.toMutableList()
                 if (existing.size >= MAX_ITEMS_PER_PLUGIN) {
-                    error("最多可导入 $MAX_ITEMS_PER_PLUGIN 个本地音频，请先删除不常用的音频")
+                    error("最多可导入 $MAX_ITEMS_PER_PLUGIN 个本地媒体文件，请先清理不常用的素材")
                 }
                 if (!tempFile.renameTo(target)) {
                     tempFile.copyTo(target, overwrite = true)
@@ -194,13 +196,24 @@ object PluginUserMediaStore {
 
     private fun guessExtension(displayName: String, mimeType: String): String {
         val fromName = displayName.substringAfterLast('.', "").lowercase()
-        if (fromName in setOf("mp3", "wav", "ogg", "m4a", "aac", "flac", "opus")) return fromName
+        val allowed = setOf(
+            "mp3", "wav", "ogg", "m4a", "aac", "flac", "opus",
+            "png", "jpg", "jpeg", "webp", "gif", "heic", "avif",
+        )
+        if (fromName in allowed) return fromName
         return when {
-            mimeType.contains("wav") -> "wav"
-            mimeType.contains("ogg") -> "ogg"
-            mimeType.contains("mp4") || mimeType.contains("m4a") -> "m4a"
-            mimeType.contains("aac") -> "aac"
-            mimeType.contains("flac") -> "flac"
+            mimeType.contains("png", ignoreCase = true) -> "png"
+            mimeType.contains("webp", ignoreCase = true) -> "webp"
+            mimeType.contains("jpeg", ignoreCase = true) || mimeType.contains("jpg", ignoreCase = true) -> "jpg"
+            mimeType.contains("gif", ignoreCase = true) -> "gif"
+            mimeType.contains("heic", ignoreCase = true) || mimeType.contains("heif", ignoreCase = true) -> "heic"
+            mimeType.contains("avif", ignoreCase = true) -> "avif"
+            mimeType.contains("wav", ignoreCase = true) -> "wav"
+            mimeType.contains("ogg", ignoreCase = true) -> "ogg"
+            mimeType.contains("mp4", ignoreCase = true) || mimeType.contains("m4a", ignoreCase = true) -> "m4a"
+            mimeType.contains("aac", ignoreCase = true) -> "aac"
+            mimeType.contains("flac", ignoreCase = true) -> "flac"
+            mimeType.startsWith("image/", ignoreCase = true) -> "jpg"
             else -> "mp3"
         }
     }
